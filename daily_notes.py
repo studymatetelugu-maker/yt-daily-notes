@@ -12,7 +12,8 @@ NOTES_DIR = Path("notes")
 MAX_VIDEOS_PER_RUN = 3
 
 CHANNEL_FEEDS = [
-    "https://www.youtube.com/feeds/videos.xml?channel_id=CHANNEL_ID_1",
+    "https://www.youtube.com/feeds/videos.xml?channel_id=UCgM9qPLv7R-hTRQIGa4wgKA",  # @Testbook
+    "https://www.youtube.com/feeds/videos.xml?channel_id=UC_YOUR_CRAZYGKTRICK_ID",   # @CrazyGkTrick
 ]
 
 PROMPT = """Summarize this YouTube video into clean Markdown notes:
