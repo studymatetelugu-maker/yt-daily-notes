@@ -13,7 +13,7 @@ MAX_VIDEOS_PER_RUN = 3
 
 CHANNEL_FEEDS = [
     "https://www.youtube.com/feeds/videos.xml?channel_id=UCgM9qPLv7R-hTRQIGa4wgKA",  # @Testbook
-    "https://www.youtube.com/feeds/videos.xml?channel_id=UC_YOUR_CRAZYGKTRICK_ID",   # @CrazyGkTrick
+    "https://www.youtube.com/feeds/videos.xml?channel_id=UCIl28Ab-H-3LYIPw4hhQexA",   # @CrazyGkTrick
 ]
 
 PROMPT = """Summarize this YouTube video into clean Markdown notes:
