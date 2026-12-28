@@ -48,7 +48,7 @@ def fetch_new_videos(seen: set[str]) -> list[dict]:
 
 def summarize_video(client: genai.Client, video: dict) -> str:
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=[
             PROMPT,
             types.Part.from_uri(file_uri=video["url"], mime_type="video/mp4"),
