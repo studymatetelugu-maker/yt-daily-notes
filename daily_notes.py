@@ -46,16 +46,48 @@ def fetch_new_videos(seen: set[str]) -> list[dict]:
                 })
     return videos[:MAX_VIDEOS_PER_RUN]
 
+# REPLACE THIS ENTIRE FUNCTION in your original daily_notes.py:
 def summarize_video(client: genai.Client, video: dict) -> str:
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=[
-            PROMPT,
-            types.Part.from_uri(file_uri=video["url"], mime_type="video/mp4"),
-        ],
-    )
-    body = (response.text or "No summary returned.").strip()
-    return f"### {video['title']}\n{video['url']}\n\n{body}"
+    try:
+        response = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=[
+                PROMPT,
+                types.Part.from_uri(file_uri=video["url"], mime_type="video/mp4"),
+            ],
+        )
+        body = (response.text or "No summary returned.").strip()
+        return f"### {video['title']}\n{video['url']}\n\n{body}"
+    except Exception as e:
+        err = str(e)
+        if "no supported video format is available" not in err and "INVALID_ARGUMENT" not in err:
+            raise
+
+        # Fallback 1: try transcript text if installed
+        try:
+            from youtube_transcript_api import YouTubeTranscriptApi
+
+            transcript_items = YouTubeTranscriptApi.get_transcript(video["id"])
+            transcript_text = " ".join(item["text"] for item in transcript_items).strip()
+            if transcript_text:
+                response = client.models.generate_content(
+                    model="gemini-3.5-flash-lite",
+                    contents=[
+                        PROMPT,
+                        f"Video title: {video['title']}\nTranscript:\n{transcript_text[:30000]}",
+                    ],
+                )
+                body = (response.text or "No summary returned.").strip()
+                return f"### {video['title']} *(transcript fallback)*\n{video['url']}\n\n{body}"
+        except Exception:
+            pass
+
+        # Fallback 2: don't fail the whole run over one unplayable video
+        return (
+            f"### {video['title']}\n{video['url']}\n\n"
+            f"- **Skipped:** Gemini could not process this video format (likely a Short, live stream, or restricted upload)."
+        )
+
 
 def send_telegram(token: str, chat_id: str, text: str) -> None:
     endpoint = f"https://api.telegram.org/bot{token}/sendMessage"
