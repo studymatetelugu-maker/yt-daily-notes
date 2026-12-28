@@ -21,7 +21,8 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install --no-cache-dir google-genai
+        run: pip install --no-cache-dir google-genai youtube-transcript-api
+
 
       - name: Run daily notes script
         env:
