@@ -1,88 +1,104 @@
+import html
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 import urllib.request
 import xml.etree.ElementTree as ET
 from google import genai
-from google.genai import types
 
-STATE_FILE = Path("seen_videos.json")
+STATE_FILE = Path("seen_articles.json")
 NOTES_DIR = Path("notes")
-MAX_VIDEOS_PER_RUN = 3
+MAX_ARTICLES_PER_RUN = 15
 
-CHANNEL_FEEDS = [
-    "https://www.youtube.com/feeds/videos.xml?channel_id=UCgM9qPLv7R-hTRQIGa4wgKA",  # @Testbook
-    "https://www.youtube.com/feeds/videos.xml?channel_id=UCIl28Ab-H-3LYIPw4hhQexA",   # @CrazyGkTrick
+# Reliable, exam-focused current affairs RSS feeds (no YouTube IP blocks)
+RSS_FEEDS = [
+    "https://feeds.feedburner.com/GeneralKnowledgeToday",  # GKToday
+    "https://affairscloud.com/feed/",                      # AffairsCloud
 ]
 
-PROMPT = """Summarize this YouTube video into clean Markdown notes:
-- **TL;DR** (2-3 lines)
-- **Key Takeaways** (bullet points)
-- **Timestamps / Sections** (if clear)
-- **Claims or Numbers to Verify**
+PROMPT = """You are creating daily current affairs content for Indian competitive exam aspirants (SSC, Banking, Railways, State PCS, UPSC).
+Using ONLY the verified news items provided below (do NOT add outside facts, dates, or numbers):
+1. Select the **10 most exam-relevant current affairs items**.
+2. Format them as clean Markdown ready to share on Instagram or YouTube Shorts:
+   - **Numbered 1 to 10**
+   - **Headline (bold)** + 1–2 concise, factual sentences including exact names, dates, and numbers from the source.
+   - Add a short **[Category]** tag (e.g., Economy, Defence, Science & Tech, Sports, Appointments, Schemes).
+3. Include the source name at the end of each point.
+4. If fewer than 10 distinct exam-relevant items are provided, include only the verified ones—never invent filler items.
 """
+
+def strip_html(text: str) -> str:
+    text = re.sub(r"<[^>]+>", " ", text or "")
+    text = html.unescape(text)
+    return re.sub(r"\s+", " ", text).strip()
 
 def load_seen() -> set[str]:
     return set(json.loads(STATE_FILE.read_text(encoding="utf-8"))) if STATE_FILE.exists() else set()
 
 def save_seen(seen: set[str]) -> None:
-    STATE_FILE.write_text(json.dumps(sorted(seen), indent=2) + "\n", encoding="utf-8")
+    STATE_FILE.write_text(json.dumps(sorted(seen)[-500:], indent=2) + "\n", encoding="utf-8")
 
-def fetch_new_videos(seen: set[str]) -> list[dict]:
-    ns = {"atom": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
-    videos = []
-    for url in CHANNEL_FEEDS:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        xml_data = urllib.request.urlopen(req, timeout=25).read()
-        root = ET.fromstring(xml_data)
-        for entry in root.findall("atom:entry", ns):
-            vid = entry.findtext("yt:videoId", default="", namespaces=ns).strip()
-            if vid and vid not in seen:
-                videos.append({
-                    "id": vid,
-                    "title": (entry.findtext("atom:title", default="", namespaces=ns) or "Untitled").strip(),
-                    "url": f"https://www.youtube.com/watch?v={vid}",
-                })
-    return videos[:MAX_VIDEOS_PER_RUN]
+def fetch_new_articles(seen: set[str]) -> list[dict]:
+    articles = []
+    for feed_url in RSS_FEEDS:
+        source_name = "GKToday" if "GeneralKnowledgeToday" in feed_url else "AffairsCloud"
+        try:
+            req = urllib.request.Request(feed_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                xml_data = resp.read()
+        except Exception as e:
+            print(f"[WARN] Failed feed {feed_url}: {e}", flush=True)
+            continue
 
-def summarize_video(client: genai.Client, video: dict) -> str:
-    print(f"[INFO] Processing {video['id']} - {video['title']}", flush=True)
-    transcript_text = ""
-    try:
-        from youtube_transcript_api import YouTubeTranscriptApi
+        try:
+            root = ET.fromstring(xml_data)
+        except Exception as e:
+            print(f"[WARN] XML parse error for {feed_url}: {e}", flush=True)
+            continue
 
-        api = YouTubeTranscriptApi()
-        fetched = api.fetch(video["id"])
-        transcript_text = " ".join(seg.text for seg in fetched).strip()
-    except Exception as e:
-        print(f"[WARN] Transcript unavailable for {video['id']}: {e}", flush=True)
+        for item in root.findall(".//item"):
+            link = (item.findtext("link") or "").strip()
+            title = strip_html(item.findtext("title") or "")
+            desc = strip_html(item.findtext("description") or "")
+            guid = (item.findtext("guid") or link).strip()
 
-    if not transcript_text:
-        return (
-            f"### {video['title']}\n{video['url']}\n\n"
-            f"- **Skipped:** No captions available (video URL skipped to prevent hangs)."
+            # Skip empty items, already-seen items, or pure promo/offer/quiz links
+            if not guid or not title or guid in seen:
+                continue
+            low_title = title.lower()
+            if any(skip in low_title for skip in ["quiz", "pdf download", "offer", "course", "test series"]):
+                continue
+
+            articles.append({
+                "id": guid,
+                "source": source_name,
+                "title": title,
+                "summary": desc[:800],
+                "url": link,
+            })
+
+    return articles[:MAX_ARTICLES_PER_RUN]
+
+def build_digest(client: genai.Client, articles: list[dict], today: str) -> str:
+    payload_lines = []
+    for idx, a in enumerate(articles, 1):
+        payload_lines.append(
+            f"{idx}. [{a['source']}] {a['title']}\n   Details: {a['summary']}\n   URL: {a['url']}"
         )
+    raw_block = "\n\n".join(payload_lines)
 
-    try:
-        response = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
-            contents=[
-                PROMPT,
-                f"Title: {video['title']}\nURL: {video['url']}\nTranscript:\n{transcript_text[:25000]}",
-            ],
-        )
-        body = (response.text or "No summary returned.").strip()
-        return f"### {video['title']}\n{video['url']}\n\n{body}"
-    except Exception as e:
-        print(f"[WARN] Gemini failed for {video['id']}: {e}", flush=True)
-        return f"### {video['title']}\n{video['url']}\n\n- **Skipped:** Summary error."
-
-
+    response = client.models.generate_content(
+        model="gemini-3.5-flash-lite",
+        contents=[PROMPT, f"Date: {today}\n\nVerified RSS Items:\n{raw_block}"],
+    )
+    body = (response.text or "No summary returned.").strip()
+    return f"# Daily Current Affairs ({today})\n\n{body}"
 
 def send_telegram(token: str, chat_id: str, text: str) -> None:
     endpoint = f"https://api.telegram.org/bot{token}/sendMessage"
-    chunk_size = 3800  # Stay safely below Telegram's 4096-char message limit
+    chunk_size = 3800
     for i in range(0, len(text), chunk_size):
         payload = json.dumps({
             "chat_id": chat_id,
@@ -99,17 +115,16 @@ def send_telegram(token: str, chat_id: str, text: str) -> None:
 
 def main() -> None:
     seen = load_seen()
-    new_videos = fetch_new_videos(seen)
-    if not new_videos:
-        print("No new videos.")
+    articles = fetch_new_articles(seen)
+    if not articles:
+        print("No new current affairs articles found.", flush=True)
         return
 
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    notes = [summarize_video(client, v) for v in new_videos]
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    digest = build_digest(client, articles, today)
 
     NOTES_DIR.mkdir(parents=True, exist_ok=True)
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    digest = f"# YouTube Notes ({today})\n\n" + "\n\n---\n\n".join(notes)
     (NOTES_DIR / f"{today}.md").write_text(digest + "\n", encoding="utf-8")
 
     send_telegram(
@@ -118,8 +133,9 @@ def main() -> None:
         digest,
     )
 
-    seen.update(v["id"] for v in new_videos)
+    seen.update(a["id"] for a in articles)
     save_seen(seen)
+    print(f"Sent digest from {len(articles)} articles.", flush=True)
 
 if __name__ == "__main__":
     main()
