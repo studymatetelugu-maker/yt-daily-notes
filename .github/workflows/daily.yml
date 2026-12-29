@@ -1,4 +1,4 @@
-name: Daily YouTube Notes
+name: Daily Current Affairs
 
 on:
   schedule:
@@ -22,7 +22,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install --no-cache-dir google-genai youtube-transcript-api
+        run: pip install --no-cache-dir google-genai
 
       - name: Run daily notes script
         env:
@@ -35,8 +35,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add seen_videos.json notes/
+          git add seen_articles.json notes/
           if ! git diff --staged --quiet; then
-            git commit -m "chore: update daily YouTube notes"
+            git commit -m "chore: update daily current affairs"
             git push
           fi
