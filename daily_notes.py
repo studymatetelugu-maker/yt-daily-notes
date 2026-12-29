@@ -14,11 +14,10 @@ MAX_ARTICLES_PER_RUN = 15
 
 # Reliable, exam-focused current affairs RSS feeds (no YouTube IP blocks)
 RSS_FEEDS = [
-    "https://feeds.feedburner.com/catoday",  # GKToday Current Affairs
-    "https://affairscloud.com/feed/",        # AffairsCloud
-    "https://www.ias4sure.com/feed/",        # IAS4Sure (backup)
+    "https://affairscloud.com/feed/",            # AffairsCloud
+    "https://www.nextias.com/blog/feed/",        # NEXT IAS Current Affairs
+    "https://forumias.com/blog/feed/",           # ForumIAS Blog
 ]
-
 PROMPT = """You are creating daily current affairs content for Indian competitive exam aspirants (SSC, Banking, Railways, State PCS, UPSC).
 Using ONLY the verified news items provided below (do NOT add outside facts, dates, or numbers):
 1. Select the **10 most exam-relevant current affairs items**.
