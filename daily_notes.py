@@ -53,7 +53,7 @@ def fetch_new_articles(seen: set[str]) -> list[dict]:
             continue
 
         try:
-            root = ET.fromstring(xml_data)
+            root = ET.fromstring(xml_data.strip())
         except Exception as e:
             print(f"[WARN] XML parse error for {feed_url}: {e}", flush=True)
             continue
