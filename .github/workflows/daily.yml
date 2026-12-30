@@ -25,11 +25,12 @@ jobs:
       - name: Install dependencies
         run: pip install --no-cache-dir google-genai pillow
 
-      - name: Run daily notes script
+      - name: Run daily notes script (FORCE_RUN TEST)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FORCE_RUN: "true"
         run: python daily_notes.py
 
       - name: Commit updated notes and state
