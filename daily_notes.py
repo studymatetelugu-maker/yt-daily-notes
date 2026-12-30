@@ -29,6 +29,8 @@ TELEGRAM_CHUNK_LIMIT = 3800
 
 NOTE_WIDTH = 1080
 NOTE_HEIGHT = 1350  # 4:5 Instagram carousel; switch to 1920 for 9:16 Story/Reel
+Q_COLOR = "#1D4ED8"  # Blue for questions; switch to "#B91C1C" for red
+A_COLOR = "#111827"  # Black for answers
 
 HEADERS = {
     "User-Agent": (
@@ -48,18 +50,18 @@ For each distinct item, output one block:
 - Summary: <1-2 simple sentences with exact verified names, dates, places, and figures from the text>
 """
 
-MERGE_FORMAT_PROMPT = """You are writing direct copy-paste current affairs posts for Indian competitive exam aspirants (SSC, Banking, Railways, State PCS, UPSC) to share on Instagram and YouTube Shorts.
+MERGE_FORMAT_PROMPT = """You are writing direct copy-paste Question-and-Answer current affairs cards for Indian competitive exam aspirants (SSC, Banking, Railways, State PCS, UPSC) to share on Instagram and YouTube Shorts.
 Using ONLY the extracted items below (never add outside facts, dates, or numbers):
 1. Deduplicate overlapping stories and include ALL distinct, exam-relevant items (do NOT cap at 10).
-2. Write in very simple, clear English—easy for any aspirant to understand in 5 seconds.
-3. Do NOT use labels like "Core:", "Key facts:", "Exam angle:", or "Source:".
-4. Format EVERY item cleanly like this:
+2. Write in very simple, clear English.
+3. Format EVERY item using this exact Q&A structure:
 
-1. <Short, Clear Headline>
-<1-2 simple sentences explaining what happened, with exact key numbers/dates/places.>
+Q1. <Sharp exam-style question about the news item?>
+A. <1-2 crisp sentences with exact verified names, dates, places, and figures.>
 #<Category> #CurrentAffairs
 
-5. Leave one blank line between items so each post is easy to copy individually.
+4. Leave one blank line between items.
+5. Do NOT add extra labels like "Core:", "Key facts:", "Exam angle:", or "Source:" on individual items.
 6. Put all source URLs only once at the very end under "Sources:".
 """
 
@@ -238,7 +240,7 @@ def build_digest(client: genai.Client, sources: list[dict], today: str) -> str:
     )
 
     return (
-        f"Daily Current Affairs — {today}\n\n"
+        f"Daily Current Affairs Q&A — {today}\n\n"
         f"{formatted_posts}\n\n"
         f"Sources:\n" + "\n".join(source_lines)
     )
@@ -306,11 +308,8 @@ def load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFo
         ]
     )
     for path in candidates:
-        p = Path(path)
-        if p.exists():
-            print(f"[DEBUG] Font loaded ({'bold' if bold else 'regular'}): {path}", flush=True)
+        if Path(path).exists():
             return ImageFont.truetype(path, size)
-    print(f"[DEBUG] Falling back to Pillow default font (size={size})", flush=True)
     return ImageFont.load_default()
 
 
@@ -327,8 +326,7 @@ def wrap_line(
     for word in words:
         test = f"{current} {word}".strip()
         bbox = draw.textbbox((0, 0), test, font=font)
-        w = bbox[2] - bbox[0]
-        if w <= max_width:
+        if (bbox[2] - bbox[0]) <= max_width:
             current = test
         else:
             if current:
@@ -345,20 +343,21 @@ def render_note_images(
     width: int = NOTE_WIDTH,
     height: int = NOTE_HEIGHT,
 ) -> list[bytes]:
-    margin_x, top_y, bottom_y = 80, 130, 100
+    margin_x, top_y, bottom_y = 80, 134, 100
     max_width = width - (margin_x * 2)
 
     title_font = load_font(38, bold=True)
-    headline_font = load_font(34, bold=True)
-    body_font = load_font(31, bold=False)
+    q_font = load_font(34, bold=True)
+    a_font = load_font(31, bold=False)
     tag_font = load_font(27, bold=False)
-    line_height = 46
+    line_height = 47
 
     body_text = text.split("\n\nSources:\n")[0]
     raw_lines = [ln.strip() for ln in body_text.splitlines()]
 
+    # Styled entries: (text, kind) where kind is question | answer | tag | gap
     styled_lines: list[tuple[str, str]] = []
-    headline_re = re.compile(r"^\d+\.\s+")
+    q_re = re.compile(r"^Q\d*[\.:]\s*", re.I)
     dummy = Image.new("RGB", (width, height), "#FFFFFF")
     draw_dummy = ImageDraw.Draw(dummy)
 
@@ -367,12 +366,12 @@ def render_note_images(
             if styled_lines and styled_lines[-1][1] != "gap":
                 styled_lines.append(("", "gap"))
             continue
-        if headline_re.match(ln):
-            font, kind = headline_font, "headline"
+        if q_re.match(ln):
+            font, kind = q_font, "question"
         elif ln.startswith("#"):
             font, kind = tag_font, "tag"
         else:
-            font, kind = body_font, "body"
+            font, kind = a_font, "answer"
 
         for wrapped in wrap_line(ln, font, max_width, draw_dummy):
             styled_lines.append((wrapped, kind))
@@ -383,11 +382,6 @@ def render_note_images(
         styled_lines[i:i + lines_per_page]
         for i in range(0, len(styled_lines), lines_per_page)
     ]
-    print(
-        f"[DEBUG] render_note_images: {len(styled_lines)} wrapped lines, "
-        f"{lines_per_page} lines/page, {len(pages)} page(s)",
-        flush=True,
-    )
 
     images_bytes = []
     total_pages = len(pages)
@@ -395,30 +389,28 @@ def render_note_images(
         img = Image.new("RGB", (width, height), "#FFFFFF")
         draw = ImageDraw.Draw(img)
 
-        header = f"Daily Current Affairs  •  {today}"
+        header = f"Daily Current Affairs Q&A  •  {today}"
         if total_pages > 1:
             header += f"  ({idx}/{total_pages})"
-        draw.text((margin_x, 54), header, fill="#111827", font=title_font)
-        draw.line([(margin_x, 108), (width - margin_x, 108)], fill="#E5E7EB", width=2)
+        draw.text((margin_x, 54), header, fill=A_COLOR, font=title_font)
+        draw.line([(margin_x, 110), (width - margin_x, 110)], fill="#E5E7EB", width=2)
 
         y = top_y
         for line, kind in page_lines:
             if kind == "gap":
-                y += int(line_height * 0.55)
+                y += int(line_height * 0.6)
                 continue
-            if kind == "headline":
-                draw.text((margin_x, y), line, fill="#111827", font=headline_font)
+            if kind == "question":
+                draw.text((margin_x, y), line, fill=Q_COLOR, font=q_font)
             elif kind == "tag":
                 draw.text((margin_x, y), line, fill="#4B5563", font=tag_font)
             else:
-                draw.text((margin_x, y), line, fill="#1F2937", font=body_font)
+                draw.text((margin_x, y), line, fill=A_COLOR, font=a_font)
             y += line_height
 
         buf = BytesIO()
         img.save(buf, format="PNG")
-        png_data = buf.getvalue()
-        images_bytes.append(png_data)
-        print(f"[DEBUG] Page {idx}/{total_pages}: {len(png_data)} bytes", flush=True)
+        images_bytes.append(buf.getvalue())
 
     return images_bytes
 
@@ -467,7 +459,6 @@ def send_telegram_photo(token: str, chat_id: str, png_bytes: bytes, caption: str
     raise last_err
 
 
-
 def main() -> None:
     force_run = env_flag("FORCE_RUN", default=False)
     debug_images = env_flag("DEBUG_IMAGES", default=False)
@@ -476,7 +467,6 @@ def main() -> None:
     now_ist = datetime.now(IST)
     today = now_ist.strftime("%Y-%m-%d")
     seen = load_seen()
-    print(f"[DEBUG] IST date={today}, force_run={force_run}, debug_images={debug_images}", flush=True)
 
     candidates = [
         ("AffairsCloud", find_affairscloud_url(now_ist)),
@@ -516,8 +506,6 @@ def main() -> None:
 
     if not debug_skip_text:
         send_telegram(token, chat_id, digest)
-    else:
-        print("[DEBUG] Skipping Telegram text chunks (DEBUG_SKIP_TEXT=true).", flush=True)
 
     try:
         note_images = render_note_images(digest, today)
@@ -525,17 +513,15 @@ def main() -> None:
             DEBUG_IMG_DIR.mkdir(parents=True, exist_ok=True)
         for idx, png in enumerate(note_images, 1):
             if debug_images:
-                out_path = DEBUG_IMG_DIR / f"{today}_page_{idx}.png"
-                out_path.write_bytes(png)
-                print(f"[DEBUG] Saved artifact: {out_path}", flush=True)
+                (DEBUG_IMG_DIR / f"{today}_page_{idx}.png").write_bytes(png)
             caption = (
-                f"[DEBUG] Notes ({idx}/{len(note_images)}) — {today}"
+                f"Q&A Notes ({idx}/{len(note_images)}) — {today}"
                 if len(note_images) > 1
-                else f"[DEBUG] Notes — {today}"
+                else f"Q&A Notes — {today}"
             )
             send_telegram_photo(token, chat_id, png, caption=caption)
             if idx < len(note_images):
-                time.sleep(0.5)
+                time.sleep(1.0)
     except Exception:
         print("[ERROR] Image render/send failed:\n" + traceback.format_exc(), flush=True)
         raise
@@ -549,7 +535,7 @@ def main() -> None:
         save_seen(seen)
 
     print(
-        f"[INFO] Completed debug run: {len(note_images)} image(s) from "
+        f"[INFO] Sent digest + {len(note_images)} Q&A image(s) from "
         f"{len(sources)} source(s): {', '.join(s['name'] for s in sources)}",
         flush=True,
     )
