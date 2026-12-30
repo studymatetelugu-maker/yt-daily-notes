@@ -25,9 +25,6 @@ jobs:
       - name: Install dependencies
         run: pip install --no-cache-dir google-genai pillow
 
-      - name: Check available fonts
-        run: fc-list : file family | head -n 40 || true
-
       - name: Run daily notes script (DEBUG)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
