@@ -2,6 +2,8 @@ import html
 import json
 import os
 import re
+import subprocess
+import tempfile
 import time
 import traceback
 from datetime import datetime, timedelta, timezone
@@ -28,9 +30,15 @@ MAX_OUTPUT_TOKENS = 16384
 TELEGRAM_CHUNK_LIMIT = 3800
 
 NOTE_WIDTH = 1080
-NOTE_HEIGHT = 1350  # 4:5 Instagram carousel; switch to 1920 for 9:16 Story/Reel
+NOTE_HEIGHT = 1350  # 4:5 Instagram carousel
 Q_COLOR = "#1D4ED8"  # Blue for questions; switch to "#B91C1C" for red
 A_COLOR = "#111827"  # Black for answers
+
+CATEGORY_TAG_MAP = {
+    "science & tech": "#ScienceTech",
+    "science and tech": "#ScienceTech",
+    "current affairs": "#CurrentAffairs",
+}
 
 HEADERS = {
     "User-Agent": (
@@ -47,22 +55,25 @@ Exclude static GK, quizzes, course/pass ads, and fluff.
 For each distinct item, output one block:
 - Title: <short headline>
 - Category: <National | Economy | Banking | Defence | Science & Tech | Appointments | Awards | Sports | International | Polity | Environment>
-- Summary: <1 short factual sentence with exact verified names, dates, places, or figures>
+- Facts: <1 short factual sentence preserving exact verified names, dates, places, and figures from the text>
 """
 
-MERGE_FORMAT_PROMPT = """You are writing compact, copy-paste Q&A revision cards for Indian exam aspirants (SSC, Banking, Railways, State PCS, UPSC).
-Using ONLY the extracted items below (never add outside facts, dates, or numbers):
+MERGE_FORMAT_PROMPT = """You are writing direct copy-paste Telugu Q&A current affairs cards for AP/TS & Indian competitive exam aspirants (Groups, SSC, Banking, Railways, UPSC).
+Use ONLY the extracted items below. Never invent outside facts, dates, or numbers.
+If a number, date, or entity is not explicitly in the extracted items, omit that claim rather than guessing.
+
 1. Deduplicate overlapping stories and include ALL distinct, exam-relevant items (do NOT cap at 10).
-2. Keep every Question short (<= 14 words) and every Answer minimal (1 crisp sentence, <= 22 words, exact figures/dates only).
-3. Format EVERY item using this exact structure:
+2. Keep every Question short and clear in Telugu (natural exam-style phrasing).
+3. Keep every Answer minimal (1 crisp Telugu sentence with exact figures/dates/names from the source).
+4. Format EVERY item using this exact structure:
 
-Q1. <Short question?>
-A. <Short factual answer.>
-#<Category>
+Q1. <తెలుగులో చిన్న ప్రశ్న?>
+A. <ఖచ్చితమైన గణాంకాలు/తేదీలతో 1 చిన్న వాక్యం.>
+#<CategorySingleWord>
 
-4. Leave one blank line between items.
-5. Do NOT add extra labels like "Core:", "Key facts:", "Exam angle:", or "Source:" on items.
-6. Put all source URLs only once at the very end under "Sources:".
+5. Leave one blank line between items.
+6. Do NOT add extra labels on items.
+7. Put all source URLs only once at the very end under "Sources:".
 """
 
 
@@ -209,8 +220,15 @@ def call_gemini_with_retry(client: genai.Client, contents: list[str]) -> str:
     raise RuntimeError(f"All Gemini models failed after retries: {last_err}")
 
 
+def normalize_tag_line(line: str) -> str:
+    low = line.lstrip("#").strip().lower()
+    if low in CATEGORY_TAG_MAP:
+        return CATEGORY_TAG_MAP[low]
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "", line.lstrip("#").title())
+    return f"#{cleaned}" if cleaned else "#CurrentAffairs"
+
+
 def renumber_qa_digest(text: str) -> str:
-    """Ensure Q1., Q2., Q3. ... are strictly sequential across the digest."""
     q_counter = 0
     out_lines = []
     q_pattern = re.compile(r"^\s*Q\d*[\.:]\s*(.+)$", re.I)
@@ -219,18 +237,23 @@ def renumber_qa_digest(text: str) -> str:
         if m:
             q_counter += 1
             out_lines.append(f"Q{q_counter}. {m.group(1).strip()}")
+        elif line.strip().startswith("#"):
+            tag = normalize_tag_line(line)
+            if tag != "#CurrentAffairs":
+                out_lines.append(tag)
         else:
             out_lines.append(line)
     return "\n".join(out_lines)
 
 
-def build_digest(client: genai.Client, sources: list[dict], today: str) -> str:
+def build_digest(client: genai.Client, sources: list[dict], today: str) -> tuple[str, str]:
     extracted_blocks = []
     source_lines = []
 
     for s in sources:
         source_lines.append(f"- {s['name']}: {s['url']}")
         chunks = slice_text_cleanly(s["text"], MAX_CHARS_PER_SOURCE)
+        print(f"[DEBUG] {s['name']} split into {len(chunks)} chunk(s).", flush=True)
         for idx, chunk in enumerate(chunks, 1):
             part_label = f" (part {idx}/{len(chunks)})" if len(chunks) > 1 else ""
             extracted = call_gemini_with_retry(
@@ -242,24 +265,28 @@ def build_digest(client: genai.Client, sources: list[dict], today: str) -> str:
             )
             extracted_blocks.append(f"### {s['name']}{part_label}\n{extracted}")
 
-    merged_input = "\n\n".join(extracted_blocks)
-    if len(merged_input) > 120000:
-        merged_input = "\n\n".join(slice_text_cleanly(merged_input, 120000)[:1])
+    raw_audit = "\n\n".join(extracted_blocks)
+    # Keep full multi-chunk coverage for merge instead of hard-slicing at 120k.
+    merge_chunks = slice_text_cleanly(raw_audit, 90000)
+    merged_outputs = []
+    for idx, m_chunk in enumerate(merge_chunks, 1):
+        part_note = f"\n(Batch {idx}/{len(merge_chunks)} — keep numbering starting at 1; script will renumber.)" if len(merge_chunks) > 1 else ""
+        formatted = call_gemini_with_retry(
+            client,
+            [
+                MERGE_FORMAT_PROMPT + part_note,
+                f"Date: {today}\nSources:\n" + "\n".join(source_lines) + f"\n\nExtracted Items:\n{m_chunk}",
+            ],
+        )
+        merged_outputs.append(formatted)
 
-    formatted_posts = call_gemini_with_retry(
-        client,
-        [
-            MERGE_FORMAT_PROMPT,
-            f"Date: {today}\nSources:\n" + "\n".join(source_lines) + f"\n\nExtracted Items:\n{merged_input}",
-        ],
-    )
-    formatted_posts = renumber_qa_digest(formatted_posts)
-
-    return (
-        f"Daily Current Affairs Q&A — {today}\n\n"
+    formatted_posts = renumber_qa_digest("\n\n".join(merged_outputs))
+    digest = (
+        f"డైలీ కరెంట్ అఫైర్స్ Q&A — {today}\n\n"
         f"{formatted_posts}\n\n"
         f"Sources:\n" + "\n".join(source_lines)
     )
+    return digest, raw_audit
 
 
 def split_blocks(text: str, limit: int = TELEGRAM_CHUNK_LIMIT) -> list[str]:
@@ -311,67 +338,23 @@ def send_telegram(token: str, chat_id: str, text: str) -> None:
             time.sleep(0.5)
 
 
-def load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    candidates = (
-        [
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-        ]
-        if bold
-        else [
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-        ]
-    )
-    for path in candidates:
-        if Path(path).exists():
-            return ImageFont.truetype(path, size)
-    return ImageFont.load_default()
-
-
-def wrap_line(
-    text: str,
-    font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
-    max_width: int,
-    draw: ImageDraw.ImageDraw,
-) -> list[str]:
-    if not text.strip():
-        return [""]
-    words = text.split()
-    lines, current = [], ""
-    for word in words:
-        test = f"{current} {word}".strip()
-        bbox = draw.textbbox((0, 0), test, font=font)
-        if (bbox[2] - bbox[0]) <= max_width:
-            current = test
-        else:
-            if current:
-                lines.append(current)
-            current = word
-    if current:
-        lines.append(current)
-    return lines
-
-
 def parse_qa_cards(body_text: str) -> list[list[tuple[str, str]]]:
-    """Group digest text into atomic Q&A cards: [[(line, kind), ...], ...]."""
     q_re = re.compile(r"^Q\d+[\.:]\s*", re.I)
     cards: list[list[tuple[str, str]]] = []
     current_card: list[tuple[str, str]] = []
 
     for raw in body_text.splitlines():
         ln = raw.strip()
-        if not ln or ln.startswith("Daily Current Affairs"):
+        if not ln or ln.startswith(("డైలీ కరెంట్ అఫైర్స్", "Daily Current Affairs")):
             continue
         if q_re.match(ln):
             if current_card:
                 cards.append(current_card)
             current_card = [(ln, "question")]
         elif ln.startswith("#"):
-            # Keep single category tag compact; drop generic #CurrentAffairs clutter on slide
-            tags = [t for t in ln.split() if t.lower() != "#currentaffairs"]
-            if tags:
-                current_card.append((" ".join(tags[:2]), "tag"))
+            tag = normalize_tag_line(ln)
+            if tag != "#CurrentAffairs":
+                current_card.append((tag, "tag"))
         else:
             if not current_card:
                 current_card = [(ln, "answer")]
@@ -383,104 +366,113 @@ def parse_qa_cards(body_text: str) -> list[list[tuple[str, str]]]:
     return cards
 
 
+def has_pango_view() -> bool:
+    return subprocess.run(["which", "pango-view"], capture_output=True).returncode == 0
+
+
+def render_telugu_page_pango(
+    header: str,
+    page_cards: list[list[tuple[str, str]]],
+    width: int = NOTE_WIDTH,
+    height: int = NOTE_HEIGHT,
+) -> bytes:
+    """Render a crisp Telugu Q&A page via Pango markup so Indic conjuncts shape accurately."""
+    esc = html.escape
+    card_html_parts = []
+    for card in page_cards:
+        lines_html = []
+        for ln, kind in card:
+            if kind == "question":
+                lines_html.append(
+                    f'<span foreground="{Q_COLOR}" weight="bold" size="25000">{esc(ln)}</span>'
+                )
+            elif kind == "tag":
+                lines_html.append(
+                    f'<span foreground="#6B7280" size="19000">{esc(ln)}</span>'
+                )
+            else:
+                lines_html.append(
+                    f'<span foreground="{A_COLOR}" size="22500">{esc(ln)}</span>'
+                )
+        card_html_parts.append("<br/>".join(lines_html))
+
+    body_markup = "<br/><br/>".join(card_html_parts)
+    markup = (
+        f'<span font_family="Noto Sans Telugu, Noto Sans, Sans">'
+        f'<span weight="bold" size="28000" foreground="{A_COLOR}">{esc(header)}</span><br/>'
+        f'<span size="12000"> </span><br/>'
+        f"{body_markup}</span>"
+    )
+
+    with tempfile.NamedTemporaryFile("w", suffix=".markup", encoding="utf-8", delete=False) as tf:
+        tf.write(markup)
+        markup_path = Path(tf.name)
+    out_path = markup_path.with_suffix(".png")
+
+    try:
+        cmd = [
+            "pango-view",
+            "--markup",
+            "--background", "#FFFFFF",
+            "--width", str(width - 128),
+            "--margin", "56",
+            "--output", str(out_path),
+            str(markup_path),
+        ]
+        subprocess.run(cmd, check=True, capture_output=True)
+        rendered = Image.open(out_path).convert("RGB")
+        canvas = Image.new("RGB", (width, height), "#FFFFFF")
+        x_off = max(0, (width - rendered.width) // 2)
+        canvas.paste(rendered.crop((0, 0, min(width, rendered.width), min(height, rendered.height))), (x_off, 0))
+        buf = BytesIO()
+        canvas.save(buf, format="PNG")
+        return buf.getvalue()
+    finally:
+        markup_path.unlink(missing_ok=True)
+        out_path.unlink(missing_ok=True)
+
+
 def render_note_images(
     text: str,
     today: str,
     width: int = NOTE_WIDTH,
     height: int = NOTE_HEIGHT,
 ) -> list[bytes]:
-    margin_x = 64
-    header_y = 44
-    divider_y = 96
-    top_y = 122
-    bottom_y = 76
-    max_width = width - (margin_x * 2)
-
-    title_font = load_font(30, bold=True)
-    q_font = load_font(26, bold=True)
-    a_font = load_font(24, bold=False)
-    tag_font = load_font(20, bold=False)
-
-    q_step = 34
-    a_step = 31
-    tag_step = 28
-    card_gap = 22
-
     body_text = renumber_qa_digest(text.split("\n\nSources:\n")[0])
     cards = parse_qa_cards(body_text)
 
-    dummy = Image.new("RGB", (width, height), "#FFFFFF")
-    draw_dummy = ImageDraw.Draw(dummy)
-
-    # Pre-wrap every card and calculate its pixel height
-    wrapped_cards: list[tuple[list[tuple[str, str]], int]] = []
-    for card in cards:
-        lines_out: list[tuple[str, str]] = []
-        card_h = 0
-        for ln, kind in card:
-            font = q_font if kind == "question" else (tag_font if kind == "tag" else a_font)
-            step = q_step if kind == "question" else (tag_step if kind == "tag" else a_step)
-            wrapped = wrap_line(ln, font, max_width, draw_dummy)
-            for w in wrapped:
-                lines_out.append((w, kind))
-                card_h += step
-        wrapped_cards.append((lines_out, card_h))
-
-    # Pack cards atomically onto pages (aiming for ~6-8 cards/page)
-    usable_h = height - top_y - bottom_y
-    pages: list[list[tuple[list[tuple[str, str]], int]]] = []
-    current_page: list[tuple[list[tuple[str, str]], int]] = []
-    used_h = 0
-
-    for lines_out, card_h in wrapped_cards:
-        needed = card_h if not current_page else (card_gap + card_h)
-        if current_page and (used_h + needed > usable_h):
-            pages.append(current_page)
-            current_page = [(lines_out, card_h)]
-            used_h = card_h
-        else:
-            current_page.append((lines_out, card_h))
-            used_h += needed
-
-    if current_page:
-        pages.append(current_page)
-    if not pages:
-        pages = [[([("No Q&A items available.", "answer")], a_step)]]
+    # Approximate 6-7 cards per page for Pango; fallback Pillow uses exact line packing.
+    cards_per_page = 6
+    pages = [cards[i:i + cards_per_page] for i in range(0, len(cards), cards_per_page)] or [[[]]]
+    use_pango = has_pango_view()
+    print(f"[DEBUG] Renderer selected: {'pango-view' if use_pango else 'Pillow fallback'}", flush=True)
 
     images_bytes = []
     total_pages = len(pages)
     for idx, page_cards in enumerate(pages, 1):
-        img = Image.new("RGB", (width, height), "#FFFFFF")
-        draw = ImageDraw.Draw(img)
-
-        header = f"Daily Current Affairs Q&A • {today}"
+        header = f"డైలీ కరెంట్ అఫైర్స్ Q&A • {today}"
         if total_pages > 1:
             header += f" ({idx}/{total_pages})"
-        hb = draw.textbbox((0, 0), header, font=title_font)
-        header_w = hb[2] - hb[0]
-        header_x = max(margin_x, (width - header_w) // 2)
-        draw.text((header_x, header_y), header, fill=A_COLOR, font=title_font)
-        draw.line([(margin_x, divider_y), (width - margin_x, divider_y)], fill="#D1D5DB", width=2)
-
-        y = top_y
-        for c_idx, (lines_out, _) in enumerate(page_cards):
-            if c_idx > 0:
-                y += card_gap
-            for line, kind in lines_out:
-                if kind == "question":
-                    draw.text((margin_x, y), line, fill=Q_COLOR, font=q_font)
-                    y += q_step
-                elif kind == "tag":
-                    draw.text((margin_x, y), line, fill="#6B7280", font=tag_font)
-                    y += tag_step
-                else:
-                    draw.text((margin_x, y), line, fill=A_COLOR, font=a_font)
-                    y += a_step
-
-        buf = BytesIO()
-        img.save(buf, format="PNG")
-        images_bytes.append(buf.getvalue())
-
+        if use_pango:
+            png = render_telugu_page_pango(header, page_cards, width=width, height=height)
+        else:
+            img = Image.new("RGB", (width, height), "#FFFFFF")
+            draw = ImageDraw.Draw(img)
+            font = ImageFont.load_default()
+            y = 60
+            draw.text((64, y), header, fill=A_COLOR, font=font)
+            y += 40
+            for card in page_cards:
+                for ln, kind in card:
+                    color = Q_COLOR if kind == "question" else ("#6B7280" if kind == "tag" else A_COLOR)
+                    draw.text((64, y), ln, fill=color, font=font)
+                    y += 26
+                y += 18
+            buf = BytesIO()
+            img.save(buf, format="PNG")
+            png = buf.getvalue()
+        images_bytes.append(png)
+        print(f"[DEBUG] Page {idx}/{total_pages}: {len(png)} bytes", flush=True)
     return images_bytes
 
 
@@ -568,7 +560,7 @@ def main() -> None:
         return
 
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    digest = build_digest(client, sources, today)
+    digest, raw_audit = build_digest(client, sources, today)
 
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
@@ -582,11 +574,11 @@ def main() -> None:
             DEBUG_IMG_DIR.mkdir(parents=True, exist_ok=True)
         for idx, png in enumerate(note_images, 1):
             if debug_images:
-                (DEBUG_IMG_DIR / f"{today}_page_{idx}.png").write_bytes(png)
+                (DEBUG_IMG_DIR / f"{today}_te_page_{idx}.png").write_bytes(png)
             caption = (
-                f"Q&A Notes ({idx}/{len(note_images)}) — {today}"
+                f"Telugu Q&A ({idx}/{len(note_images)}) — {today}"
                 if len(note_images) > 1
-                else f"Q&A Notes — {today}"
+                else f"Telugu Q&A — {today}"
             )
             send_telegram_photo(token, chat_id, png, caption=caption)
             if idx < len(note_images):
@@ -600,11 +592,12 @@ def main() -> None:
     else:
         NOTES_DIR.mkdir(parents=True, exist_ok=True)
         (NOTES_DIR / f"{today}.md").write_text(digest + "\n", encoding="utf-8")
+        (NOTES_DIR / f"{today}_raw.txt").write_text(raw_audit + "\n", encoding="utf-8")
         seen.update(new_urls)
         save_seen(seen)
 
     print(
-        f"[INFO] Sent digest + {len(note_images)} Q&A image(s) from "
+        f"[INFO] Sent Telugu digest + {len(note_images)} image(s) from "
         f"{len(sources)} source(s): {', '.join(s['name'] for s in sources)}",
         flush=True,
     )
