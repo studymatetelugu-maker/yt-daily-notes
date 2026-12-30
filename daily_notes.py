@@ -376,32 +376,40 @@ def render_telugu_page_pango(
     width: int = NOTE_WIDTH,
     height: int = NOTE_HEIGHT,
 ) -> bytes:
-    """Render a crisp Telugu Q&A page via Pango markup so Indic conjuncts shape accurately."""
+    """Render a crisp Telugu Q&A page via Pango markup, with stderr logging & safe fallback."""
+    def sanitize_text(s: str) -> str:
+        s = html.unescape(s)
+        s = re.sub(r"<[^>]+>", " ", s)
+        return re.sub(r"\s+", " ", s).strip()
+
     esc = html.escape
     card_html_parts = []
     for card in page_cards:
         lines_html = []
         for ln, kind in card:
+            clean = sanitize_text(ln)
+            if not clean:
+                continue
             if kind == "question":
                 lines_html.append(
-                    f'<span foreground="{Q_COLOR}" weight="bold" size="25000">{esc(ln)}</span>'
+                    f'<span foreground="{Q_COLOR}" weight="bold" size="25000">{esc(clean)}</span>'
                 )
             elif kind == "tag":
                 lines_html.append(
-                    f'<span foreground="#6B7280" size="19000">{esc(ln)}</span>'
+                    f'<span foreground="#6B7280" size="19000">{esc(clean)}</span>'
                 )
             else:
                 lines_html.append(
-                    f'<span foreground="{A_COLOR}" size="22500">{esc(ln)}</span>'
+                    f'<span foreground="{A_COLOR}" size="22500">{esc(clean)}</span>'
                 )
-        card_html_parts.append("<br/>".join(lines_html))
+        if lines_html:
+            card_html_parts.append("<br/>".join(lines_html))
 
     body_markup = "<br/><br/>".join(card_html_parts)
     markup = (
-        f'<span font_family="Noto Sans Telugu, Noto Sans, Sans">'
-        f'<span weight="bold" size="28000" foreground="{A_COLOR}">{esc(header)}</span><br/>'
-        f'<span size="12000"> </span><br/>'
-        f"{body_markup}</span>"
+        f'<span font_family="Noto Sans Telugu, Lohit Telugu, Sans">'
+        f'<span weight="bold" size="28000" foreground="{A_COLOR}">{esc(sanitize_text(header))}</span>'
+        f"<br/><br/>{body_markup}</span>"
     )
 
     with tempfile.NamedTemporaryFile("w", suffix=".markup", encoding="utf-8", delete=False) as tf:
@@ -419,17 +427,50 @@ def render_telugu_page_pango(
             "--output", str(out_path),
             str(markup_path),
         ]
-        subprocess.run(cmd, check=True, capture_output=True)
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode != 0:
+            print(f"[ERROR] pango-view failed (rc={res.returncode}): {res.stderr.strip()}", flush=True)
+            print(f"[DEBUG] markup preview: {markup[:600]}", flush=True)
+            # Fallback to plain-text pango-view without --markup
+            plain_text = sanitize_text(header) + "\n\n" + "\n\n".join(
+                "\n".join(sanitize_text(ln) for ln, _ in card) for card in page_cards
+            )
+            markup_path.write_text(plain_text, encoding="utf-8")
+            res2 = subprocess.run(
+                [
+                    "pango-view",
+                    "--background", "#FFFFFF",
+                    "--width", str(width - 128),
+                    "--margin", "56",
+                    "--output", str(out_path),
+                    str(markup_path),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            if res2.returncode != 0:
+                print(f"[ERROR] plain pango-view also failed: {res2.stderr.strip()}", flush=True)
+                img = Image.new("RGB", (width, height), "#FFFFFF")
+                draw = ImageDraw.Draw(img)
+                draw.text((64, 60), sanitize_text(header), fill=A_COLOR, font=ImageFont.load_default())
+                buf = BytesIO()
+                img.save(buf, format="PNG")
+                return buf.getvalue()
+
         rendered = Image.open(out_path).convert("RGB")
         canvas = Image.new("RGB", (width, height), "#FFFFFF")
         x_off = max(0, (width - rendered.width) // 2)
-        canvas.paste(rendered.crop((0, 0, min(width, rendered.width), min(height, rendered.height))), (x_off, 0))
+        canvas.paste(
+            rendered.crop((0, 0, min(width, rendered.width), min(height, rendered.height))),
+            (x_off, 0),
+        )
         buf = BytesIO()
         canvas.save(buf, format="PNG")
         return buf.getvalue()
     finally:
         markup_path.unlink(missing_ok=True)
         out_path.unlink(missing_ok=True)
+
 
 
 def render_note_images(
