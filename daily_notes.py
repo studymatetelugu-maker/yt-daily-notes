@@ -3,9 +3,11 @@ import json
 import os
 import re
 import time
+import traceback
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
+import urllib.error
 import urllib.request
 from google import genai
 from google.genai import types
@@ -13,6 +15,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 STATE_FILE = Path("seen_articles.json")
 NOTES_DIR = Path("notes")
+DEBUG_IMG_DIR = Path("debug_images")
 IST = timezone(timedelta(hours=5, minutes=30))
 
 MODELS = [
@@ -59,6 +62,13 @@ Using ONLY the extracted items below (never add outside facts, dates, or numbers
 5. Leave one blank line between items so each post is easy to copy individually.
 6. Put all source URLs only once at the very end under "Sources:".
 """
+
+
+def env_flag(name: str, default: bool = False) -> bool:
+    val = os.environ.get(name)
+    if val is None:
+        return default
+    return val.strip().lower() in ("1", "true", "yes", "on")
 
 
 def fetch_html(url: str) -> str:
@@ -296,8 +306,11 @@ def load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFo
         ]
     )
     for path in candidates:
-        if Path(path).exists():
+        p = Path(path)
+        if p.exists():
+            print(f"[DEBUG] Font loaded ({'bold' if bold else 'regular'}): {path}", flush=True)
             return ImageFont.truetype(path, size)
+    print(f"[DEBUG] Falling back to Pillow default font (size={size})", flush=True)
     return ImageFont.load_default()
 
 
@@ -313,7 +326,9 @@ def wrap_line(
     lines, current = [], ""
     for word in words:
         test = f"{current} {word}".strip()
-        if draw.textlength(test, font=font) <= max_width:
+        bbox = draw.textbbox((0, 0), test, font=font)
+        w = bbox[2] - bbox[0]
+        if w <= max_width:
             current = test
         else:
             if current:
@@ -342,9 +357,11 @@ def render_note_images(
     body_text = text.split("\n\nSources:\n")[0]
     raw_lines = [ln.strip() for ln in body_text.splitlines()]
 
-    # Build styled lines: (text, kind) where kind is headline | body | tag | gap
     styled_lines: list[tuple[str, str]] = []
     headline_re = re.compile(r"^\d+\.\s+")
+    dummy = Image.new("RGB", (width, height), "#FFFFFF")
+    draw_dummy = ImageDraw.Draw(dummy)
+
     for ln in raw_lines:
         if not ln or ln.startswith("Daily Current Affairs"):
             if styled_lines and styled_lines[-1][1] != "gap":
@@ -357,9 +374,7 @@ def render_note_images(
         else:
             font, kind = body_font, "body"
 
-        dummy = Image.new("RGB", (width, height), "#FFFFFF")
-        draw = ImageDraw.Draw(dummy)
-        for wrapped in wrap_line(ln, font, max_width, draw):
+        for wrapped in wrap_line(ln, font, max_width, draw_dummy):
             styled_lines.append((wrapped, kind))
 
     usable_h = height - top_y - bottom_y
@@ -368,6 +383,11 @@ def render_note_images(
         styled_lines[i:i + lines_per_page]
         for i in range(0, len(styled_lines), lines_per_page)
     ]
+    print(
+        f"[DEBUG] render_note_images: {len(styled_lines)} wrapped lines, "
+        f"{lines_per_page} lines/page, {len(pages)} page(s)",
+        flush=True,
+    )
 
     images_bytes = []
     total_pages = len(pages)
@@ -396,7 +416,9 @@ def render_note_images(
 
         buf = BytesIO()
         img.save(buf, format="PNG")
-        images_bytes.append(buf.getvalue())
+        png_data = buf.getvalue()
+        images_bytes.append(png_data)
+        print(f"[DEBUG] Page {idx}/{total_pages}: {len(png_data)} bytes", flush=True)
 
     return images_bytes
 
@@ -426,13 +448,25 @@ def send_telegram_photo(token: str, chat_id: str, png_bytes: bytes, caption: str
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
         method="POST",
     )
-    urllib.request.urlopen(req, timeout=30).read()
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            print(f"[DEBUG] Telegram sendPhoto response: {raw}", flush=True)
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        print(f"[ERROR] Telegram sendPhoto HTTP {e.code}: {err_body}", flush=True)
+        raise
 
 
 def main() -> None:
+    force_run = env_flag("FORCE_RUN", default=False)
+    debug_images = env_flag("DEBUG_IMAGES", default=False)
+    debug_skip_text = env_flag("DEBUG_SKIP_TEXT", default=False)
+
     now_ist = datetime.now(IST)
     today = now_ist.strftime("%Y-%m-%d")
     seen = load_seen()
+    print(f"[DEBUG] IST date={today}, force_run={force_run}, debug_images={debug_images}", flush=True)
 
     candidates = [
         ("AffairsCloud", find_affairscloud_url(now_ist)),
@@ -447,7 +481,7 @@ def main() -> None:
             print(f"[WARN] No daily URL found for {name} ({today}).", flush=True)
             continue
         print(f"[INFO] {name}: {url}", flush=True)
-        if url in seen:
+        if url in seen and not force_run:
             print(f"[INFO] Already sent {url}. Skipping.", flush=True)
             continue
         try:
@@ -467,25 +501,45 @@ def main() -> None:
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     digest = build_digest(client, sources, today)
 
-    NOTES_DIR.mkdir(parents=True, exist_ok=True)
-    (NOTES_DIR / f"{today}.md").write_text(digest + "\n", encoding="utf-8")
-
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
 
-    send_telegram(token, chat_id, digest)
+    if not debug_skip_text:
+        send_telegram(token, chat_id, digest)
+    else:
+        print("[DEBUG] Skipping Telegram text chunks (DEBUG_SKIP_TEXT=true).", flush=True)
 
-    note_images = render_note_images(digest, today)
-    for idx, png in enumerate(note_images, 1):
-        caption = f"Notes ({idx}/{len(note_images)}) — {today}" if len(note_images) > 1 else f"Notes — {today}"
-        send_telegram_photo(token, chat_id, png, caption=caption)
-        if idx < len(note_images):
-            time.sleep(0.5)
+    try:
+        note_images = render_note_images(digest, today)
+        if debug_images:
+            DEBUG_IMG_DIR.mkdir(parents=True, exist_ok=True)
+        for idx, png in enumerate(note_images, 1):
+            if debug_images:
+                out_path = DEBUG_IMG_DIR / f"{today}_page_{idx}.png"
+                out_path.write_bytes(png)
+                print(f"[DEBUG] Saved artifact: {out_path}", flush=True)
+            caption = (
+                f"[DEBUG] Notes ({idx}/{len(note_images)}) — {today}"
+                if len(note_images) > 1
+                else f"[DEBUG] Notes — {today}"
+            )
+            send_telegram_photo(token, chat_id, png, caption=caption)
+            if idx < len(note_images):
+                time.sleep(0.5)
+    except Exception:
+        print("[ERROR] Image render/send failed:\n" + traceback.format_exc(), flush=True)
+        raise
 
-    seen.update(new_urls)
-    save_seen(seen)
+    if force_run:
+        print("[DEBUG] FORCE_RUN active: skipping seen_articles.json and notes/ write.", flush=True)
+    else:
+        NOTES_DIR.mkdir(parents=True, exist_ok=True)
+        (NOTES_DIR / f"{today}.md").write_text(digest + "\n", encoding="utf-8")
+        seen.update(new_urls)
+        save_seen(seen)
+
     print(
-        f"[INFO] Sent digest + {len(note_images)} note image(s) from "
+        f"[INFO] Completed debug run: {len(note_images)} image(s) from "
         f"{len(sources)} source(s): {', '.join(s['name'] for s in sources)}",
         flush=True,
     )
