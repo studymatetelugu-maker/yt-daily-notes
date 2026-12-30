@@ -47,21 +47,21 @@ Exclude static GK, quizzes, course/pass ads, and fluff.
 For each distinct item, output one block:
 - Title: <short headline>
 - Category: <National | Economy | Banking | Defence | Science & Tech | Appointments | Awards | Sports | International | Polity | Environment>
-- Summary: <1-2 simple sentences with exact verified names, dates, places, and figures from the text>
+- Summary: <1 short factual sentence with exact verified names, dates, places, or figures>
 """
 
-MERGE_FORMAT_PROMPT = """You are writing direct copy-paste Question-and-Answer current affairs cards for Indian competitive exam aspirants (SSC, Banking, Railways, State PCS, UPSC) to share on Instagram and YouTube Shorts.
+MERGE_FORMAT_PROMPT = """You are writing compact, copy-paste Q&A revision cards for Indian exam aspirants (SSC, Banking, Railways, State PCS, UPSC).
 Using ONLY the extracted items below (never add outside facts, dates, or numbers):
 1. Deduplicate overlapping stories and include ALL distinct, exam-relevant items (do NOT cap at 10).
-2. Write in very simple, clear English.
-3. Format EVERY item using this exact Q&A structure:
+2. Keep every Question short (<= 14 words) and every Answer minimal (1 crisp sentence, <= 22 words, exact figures/dates only).
+3. Format EVERY item using this exact structure:
 
-Q1. <Sharp exam-style question about the news item?>
-A. <1-2 crisp sentences with exact verified names, dates, places, and figures.>
-#<Category> #CurrentAffairs
+Q1. <Short question?>
+A. <Short factual answer.>
+#<Category>
 
 4. Leave one blank line between items.
-5. Do NOT add extra labels like "Core:", "Key facts:", "Exam angle:", or "Source:" on individual items.
+5. Do NOT add extra labels like "Core:", "Key facts:", "Exam angle:", or "Source:" on items.
 6. Put all source URLs only once at the very end under "Sources:".
 """
 
@@ -209,6 +209,21 @@ def call_gemini_with_retry(client: genai.Client, contents: list[str]) -> str:
     raise RuntimeError(f"All Gemini models failed after retries: {last_err}")
 
 
+def renumber_qa_digest(text: str) -> str:
+    """Ensure Q1., Q2., Q3. ... are strictly sequential across the digest."""
+    q_counter = 0
+    out_lines = []
+    q_pattern = re.compile(r"^\s*Q\d*[\.:]\s*(.+)$", re.I)
+    for line in text.splitlines():
+        m = q_pattern.match(line)
+        if m:
+            q_counter += 1
+            out_lines.append(f"Q{q_counter}. {m.group(1).strip()}")
+        else:
+            out_lines.append(line)
+    return "\n".join(out_lines)
+
+
 def build_digest(client: genai.Client, sources: list[dict], today: str) -> str:
     extracted_blocks = []
     source_lines = []
@@ -238,6 +253,7 @@ def build_digest(client: genai.Client, sources: list[dict], today: str) -> str:
             f"Date: {today}\nSources:\n" + "\n".join(source_lines) + f"\n\nExtracted Items:\n{merged_input}",
         ],
     )
+    formatted_posts = renumber_qa_digest(formatted_posts)
 
     return (
         f"Daily Current Affairs Q&A — {today}\n\n"
@@ -337,75 +353,129 @@ def wrap_line(
     return lines
 
 
+def parse_qa_cards(body_text: str) -> list[list[tuple[str, str]]]:
+    """Group digest text into atomic Q&A cards: [[(line, kind), ...], ...]."""
+    q_re = re.compile(r"^Q\d+[\.:]\s*", re.I)
+    cards: list[list[tuple[str, str]]] = []
+    current_card: list[tuple[str, str]] = []
+
+    for raw in body_text.splitlines():
+        ln = raw.strip()
+        if not ln or ln.startswith("Daily Current Affairs"):
+            continue
+        if q_re.match(ln):
+            if current_card:
+                cards.append(current_card)
+            current_card = [(ln, "question")]
+        elif ln.startswith("#"):
+            # Keep single category tag compact; drop generic #CurrentAffairs clutter on slide
+            tags = [t for t in ln.split() if t.lower() != "#currentaffairs"]
+            if tags:
+                current_card.append((" ".join(tags[:2]), "tag"))
+        else:
+            if not current_card:
+                current_card = [(ln, "answer")]
+            else:
+                current_card.append((ln, "answer"))
+
+    if current_card:
+        cards.append(current_card)
+    return cards
+
+
 def render_note_images(
     text: str,
     today: str,
     width: int = NOTE_WIDTH,
     height: int = NOTE_HEIGHT,
 ) -> list[bytes]:
-    margin_x, top_y, bottom_y = 80, 134, 100
+    margin_x = 64
+    header_y = 44
+    divider_y = 96
+    top_y = 122
+    bottom_y = 76
     max_width = width - (margin_x * 2)
 
-    title_font = load_font(38, bold=True)
-    q_font = load_font(34, bold=True)
-    a_font = load_font(31, bold=False)
-    tag_font = load_font(27, bold=False)
-    line_height = 47
+    title_font = load_font(30, bold=True)
+    q_font = load_font(26, bold=True)
+    a_font = load_font(24, bold=False)
+    tag_font = load_font(20, bold=False)
 
-    body_text = text.split("\n\nSources:\n")[0]
-    raw_lines = [ln.strip() for ln in body_text.splitlines()]
+    q_step = 34
+    a_step = 31
+    tag_step = 28
+    card_gap = 22
 
-    styled_lines: list[tuple[str, str]] = []
-    q_re = re.compile(r"^Q\d*[\.:]\s*", re.I)
+    body_text = renumber_qa_digest(text.split("\n\nSources:\n")[0])
+    cards = parse_qa_cards(body_text)
+
     dummy = Image.new("RGB", (width, height), "#FFFFFF")
     draw_dummy = ImageDraw.Draw(dummy)
 
-    for ln in raw_lines:
-        if not ln or ln.startswith("Daily Current Affairs"):
-            if styled_lines and styled_lines[-1][1] != "gap":
-                styled_lines.append(("", "gap"))
-            continue
-        if q_re.match(ln):
-            font, kind = q_font, "question"
-        elif ln.startswith("#"):
-            font, kind = tag_font, "tag"
-        else:
-            font, kind = a_font, "answer"
+    # Pre-wrap every card and calculate its pixel height
+    wrapped_cards: list[tuple[list[tuple[str, str]], int]] = []
+    for card in cards:
+        lines_out: list[tuple[str, str]] = []
+        card_h = 0
+        for ln, kind in card:
+            font = q_font if kind == "question" else (tag_font if kind == "tag" else a_font)
+            step = q_step if kind == "question" else (tag_step if kind == "tag" else a_step)
+            wrapped = wrap_line(ln, font, max_width, draw_dummy)
+            for w in wrapped:
+                lines_out.append((w, kind))
+                card_h += step
+        wrapped_cards.append((lines_out, card_h))
 
-        for wrapped in wrap_line(ln, font, max_width, draw_dummy):
-            styled_lines.append((wrapped, kind))
-
+    # Pack cards atomically onto pages (aiming for ~6-8 cards/page)
     usable_h = height - top_y - bottom_y
-    lines_per_page = max(1, usable_h // line_height)
-    pages = [
-        styled_lines[i:i + lines_per_page]
-        for i in range(0, len(styled_lines), lines_per_page)
-    ]
+    pages: list[list[tuple[list[tuple[str, str]], int]]] = []
+    current_page: list[tuple[list[tuple[str, str]], int]] = []
+    used_h = 0
+
+    for lines_out, card_h in wrapped_cards:
+        needed = card_h if not current_page else (card_gap + card_h)
+        if current_page and (used_h + needed > usable_h):
+            pages.append(current_page)
+            current_page = [(lines_out, card_h)]
+            used_h = card_h
+        else:
+            current_page.append((lines_out, card_h))
+            used_h += needed
+
+    if current_page:
+        pages.append(current_page)
+    if not pages:
+        pages = [[([("No Q&A items available.", "answer")], a_step)]]
 
     images_bytes = []
     total_pages = len(pages)
-    for idx, page_lines in enumerate(pages, 1):
+    for idx, page_cards in enumerate(pages, 1):
         img = Image.new("RGB", (width, height), "#FFFFFF")
         draw = ImageDraw.Draw(img)
 
-        header = f"Daily Current Affairs Q&A  •  {today}"
+        header = f"Daily Current Affairs Q&A • {today}"
         if total_pages > 1:
-            header += f"  ({idx}/{total_pages})"
-        draw.text((margin_x, 54), header, fill=A_COLOR, font=title_font)
-        draw.line([(margin_x, 110), (width - margin_x, 110)], fill="#E5E7EB", width=2)
+            header += f" ({idx}/{total_pages})"
+        hb = draw.textbbox((0, 0), header, font=title_font)
+        header_w = hb[2] - hb[0]
+        header_x = max(margin_x, (width - header_w) // 2)
+        draw.text((header_x, header_y), header, fill=A_COLOR, font=title_font)
+        draw.line([(margin_x, divider_y), (width - margin_x, divider_y)], fill="#D1D5DB", width=2)
 
         y = top_y
-        for line, kind in page_lines:
-            if kind == "gap":
-                y += int(line_height * 0.6)
-                continue
-            if kind == "question":
-                draw.text((margin_x, y), line, fill=Q_COLOR, font=q_font)
-            elif kind == "tag":
-                draw.text((margin_x, y), line, fill="#4B5563", font=tag_font)
-            else:
-                draw.text((margin_x, y), line, fill=A_COLOR, font=a_font)
-            y += line_height
+        for c_idx, (lines_out, _) in enumerate(page_cards):
+            if c_idx > 0:
+                y += card_gap
+            for line, kind in lines_out:
+                if kind == "question":
+                    draw.text((margin_x, y), line, fill=Q_COLOR, font=q_font)
+                    y += q_step
+                elif kind == "tag":
+                    draw.text((margin_x, y), line, fill="#6B7280", font=tag_font)
+                    y += tag_step
+                else:
+                    draw.text((margin_x, y), line, fill=A_COLOR, font=a_font)
+                    y += a_step
 
         buf = BytesIO()
         img.save(buf, format="PNG")
