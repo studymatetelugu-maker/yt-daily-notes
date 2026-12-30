@@ -355,7 +355,6 @@ def render_note_images(
     body_text = text.split("\n\nSources:\n")[0]
     raw_lines = [ln.strip() for ln in body_text.splitlines()]
 
-    # Styled entries: (text, kind) where kind is question | answer | tag | gap
     styled_lines: list[tuple[str, str]] = []
     q_re = re.compile(r"^Q\d*[\.:]\s*", re.I)
     dummy = Image.new("RGB", (width, height), "#FFFFFF")
