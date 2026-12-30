@@ -378,6 +378,19 @@ def parse_qa_cards(body_text: str) -> list[list[tuple[str, str]]]:
     return cards
 
 
+def detect_telugu_font_family() -> str:
+    res = subprocess.run(["fc-list", ":lang=te", "family"], capture_output=True, text=True)
+    families = []
+    for raw in res.stdout.splitlines():
+        name = raw.split(",")[0].strip()
+        if name and name not in families:
+            families.append(name)
+    for preferred in ("Noto Sans Telugu", "Noto Serif Telugu", "Lohit Telugu"):
+        if preferred in families:
+            return preferred
+    return families[0] if families else "Noto Sans Telugu"
+
+
 def has_pango_view() -> bool:
     return subprocess.run(["which", "pango-view"], capture_output=True).returncode == 0
 
@@ -385,6 +398,7 @@ def has_pango_view() -> bool:
 def render_telugu_page_pango(
     header: str,
     page_cards: list[list[tuple[str, str]]],
+    font_family: str,
     width: int = NOTE_WIDTH,
     height: int = NOTE_HEIGHT,
 ) -> bytes:
@@ -403,239 +417,27 @@ def render_telugu_page_pango(
                 continue
             if kind == "question":
                 lines_html.append(
-                    f'<span foreground="{Q_COLOR}" weight="bold" size="25000">{esc(clean)}</span>'
+                    f'<span foreground="{Q_COLOR}" weight="bold" size="24000">{esc(clean)}</span>'
                 )
             elif kind == "tag":
                 lines_html.append(
-                    f'<span foreground="#6B7280" size="19000">{esc(clean)}</span>'
+                    f'<span foreground="#6B7280" size="18500">{esc(clean)}</span>'
                 )
             else:
                 lines_html.append(
-                    f'<span foreground="{A_COLOR}" size="22500">{esc(clean)}</span>'
+                    f'<span foreground="{A_COLOR}" size="21500">{esc(clean)}</span>'
                 )
         if lines_html:
             card_html_parts.append("<br/>".join(lines_html))
 
     body_markup = "<br/><br/>".join(card_html_parts)
     markup = (
-        f'<span font_family="Noto Sans Telugu, Lohit Telugu, Noto Serif Telugu, Sans">'
+        f'<span font_family="{esc(font_family)}, Noto Sans Telugu, Lohit Telugu, Sans">'
         f'<span weight="bold" size="26000" foreground="{A_COLOR}">{esc(sanitize_text(header))}</span>'
         f"<br/><br/>{body_markup}</span>"
     )
 
-
     with tempfile.NamedTemporaryFile("w", suffix=".markup", encoding="utf-8", delete=False) as tf:
         tf.write(markup)
         markup_path = Path(tf.name)
-    out_path = markup_path.with_suffix(".png")
-
-    env = os.environ.copy()
-    env["LANG"] = "te_IN.UTF-8"
-    env["LC_ALL"] = "C.UTF-8"
-
-    try:
-        cmd = [
-            "pango-view",
-            "--markup",
-            "--background", "#FFFFFF",
-            "--width", str(width - 128),
-            "--margin", "56",
-            "--output", str(out_path),
-            str(markup_path),
-        ]
-        res = subprocess.run(cmd, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            print(f"[ERROR] pango-view failed (rc={res.returncode}): {res.stderr.strip()}", flush=True)
-            img = Image.new("RGB", (width, height), "#FFFFFF")
-            draw = ImageDraw.Draw(img)
-            font = ImageFont.load_default()
-            draw.text((64, 48), sanitize_text(header), fill=A_COLOR, font=font)
-            y = 110
-            for card in page_cards:
-                for ln, kind in card:
-                    color = Q_COLOR if kind == "question" else ("#6B7280" if kind == "tag" else A_COLOR)
-                    clean = sanitize_text(ln)
-                    for chunk in [clean[i:i + 72] for i in range(0, len(clean), 72)]:
-                        draw.text((64, y), chunk, fill=color, font=font)
-                        y += 24
-                        if y > height - 60:
-                            break
-                    if y > height - 60:
-                        break
-                y += 14
-                if y > height - 60:
-                    break
-            buf = BytesIO()
-            img.save(buf, format="PNG")
-            return buf.getvalue()
-
-        rendered = Image.open(out_path).convert("RGB")
-        canvas = Image.new("RGB", (width, height), "#FFFFFF")
-        x_off = max(0, (width - rendered.width) // 2)
-        canvas.paste(
-            rendered.crop((0, 0, min(width, rendered.width), min(height, rendered.height))),
-            (x_off, 0),
-        )
-        buf = BytesIO()
-        canvas.save(buf, format="PNG")
-        return buf.getvalue()
-    finally:
-        markup_path.unlink(missing_ok=True)
-        out_path.unlink(missing_ok=True)
-
-
-def render_note_images(
-    text: str,
-    today: str,
-    width: int = NOTE_WIDTH,
-    height: int = NOTE_HEIGHT,
-) -> list[bytes]:
-    body_text = renumber_qa_digest(text.split("\n\nSources:\n")[0])
-    cards = parse_qa_cards(body_text)
-
-    cards_per_page = 6
-    pages = [cards[i:i + cards_per_page] for i in range(0, len(cards), cards_per_page)] or [[[]]]
-    use_pango = has_pango_view()
-    print(f"[DEBUG] Renderer selected: {'pango-view' if use_pango else 'Pillow fallback'}", flush=True)
-
-    images_bytes = []
-    total_pages = len(pages)
-    for idx, page_cards in enumerate(pages, 1):
-        header = f"డైలీ కరెంట్ అఫైర్స్ Q&A • {today}"
-        if total_pages > 1:
-            header += f" ({idx}/{total_pages})"
-        png = render_telugu_page_pango(header, page_cards, width=width, height=height)
-        images_bytes.append(png)
-        print(f"[DEBUG] Page {idx}/{total_pages}: {len(png)} bytes", flush=True)
-    return images_bytes
-
-
-def send_telegram_photo(token: str, chat_id: str, png_bytes: bytes, caption: str = "", retries: int = 3) -> None:
-    boundary = "----StudyMateBoundary7MA4YWxkTrZu0gW"
-    parts = [
-        f"--{boundary}\r\n"
-        f'Content-Disposition: form-data; name="chat_id"\r\n\r\n{chat_id}\r\n'.encode("utf-8"),
-    ]
-    if caption:
-        parts.append(
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="caption"\r\n\r\n{caption[:1024]}\r\n'.encode("utf-8")
-        )
-    parts.append(
-        f"--{boundary}\r\n"
-        f'Content-Disposition: form-data; name="photo"; filename="notes.png"\r\n'
-        f"Content-Type: image/png\r\n\r\n".encode("utf-8")
-        + png_bytes
-        + f"\r\n--{boundary}--\r\n".encode("utf-8")
-    )
-    body = b"".join(parts)
-    req = urllib.request.Request(
-        f"https://api.telegram.org/bot{token}/sendPhoto",
-        data=body,
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        method="POST",
-    )
-
-    last_err = None
-    for attempt in range(1, retries + 1):
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                resp.read()
-                return
-        except urllib.error.HTTPError as e:
-            err_body = e.read().decode("utf-8", errors="replace")
-            print(f"[ERROR] Telegram sendPhoto HTTP {e.code}: {err_body}", flush=True)
-            raise
-        except (urllib.error.URLError, ConnectionResetError, TimeoutError) as e:
-            last_err = e
-            wait_s = 2 * attempt
-            print(f"[WARN] Telegram sendPhoto attempt {attempt} failed ({e}). Retrying in {wait_s}s...", flush=True)
-            time.sleep(wait_s)
-    raise last_err
-
-
-def main() -> None:
-    force_run = env_flag("FORCE_RUN", default=False)
-    debug_images = env_flag("DEBUG_IMAGES", default=False)
-    debug_skip_text = env_flag("DEBUG_SKIP_TEXT", default=False)
-
-    now_ist = datetime.now(IST)
-    today = now_ist.strftime("%Y-%m-%d")
-    seen = load_seen()
-
-    candidates = [
-        ("AffairsCloud", find_affairscloud_url(now_ist)),
-        ("NEXT IAS", find_nextias_url(now_ist)),
-        ("Insights IAS", find_insights_url()),
-    ]
-
-    sources = []
-    new_urls = []
-    for name, url in candidates:
-        if not url:
-            print(f"[WARN] No daily URL found for {name} ({today}).", flush=True)
-            continue
-        print(f"[INFO] {name}: {url}", flush=True)
-        if url in seen and not force_run:
-            print(f"[INFO] Already sent {url}. Skipping.", flush=True)
-            continue
-        try:
-            text = html_to_text(fetch_html(url))
-            if len(text) < 300:
-                print(f"[WARN] {name} extracted text too short ({len(text)} chars).", flush=True)
-                continue
-            sources.append({"name": name, "url": url, "text": text})
-            new_urls.append(url)
-        except Exception as e:
-            print(f"[WARN] Failed fetching {name} ({url}): {e}", flush=True)
-
-    if not sources:
-        print("[INFO] No new daily current affairs pages to send.", flush=True)
-        return
-
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    digest, raw_audit = build_digest(client, sources, today)
-
-    token = os.environ["TELEGRAM_BOT_TOKEN"]
-    chat_id = os.environ["TELEGRAM_CHAT_ID"]
-
-    if not debug_skip_text:
-        send_telegram(token, chat_id, digest)
-
-    try:
-        note_images = render_note_images(digest, today)
-        if debug_images:
-            DEBUG_IMG_DIR.mkdir(parents=True, exist_ok=True)
-        for idx, png in enumerate(note_images, 1):
-            if debug_images:
-                (DEBUG_IMG_DIR / f"{today}_te_page_{idx}.png").write_bytes(png)
-            caption = (
-                f"Telugu Q&A ({idx}/{len(note_images)}) — {today}"
-                if len(note_images) > 1
-                else f"Telugu Q&A — {today}"
-            )
-            send_telegram_photo(token, chat_id, png, caption=caption)
-            if idx < len(note_images):
-                time.sleep(1.0)
-    except Exception:
-        print("[ERROR] Image render/send failed:\n" + traceback.format_exc(), flush=True)
-        raise
-
-    if force_run:
-        print("[DEBUG] FORCE_RUN active: skipping seen_articles.json and notes/ write.", flush=True)
-    else:
-        NOTES_DIR.mkdir(parents=True, exist_ok=True)
-        (NOTES_DIR / f"{today}.md").write_text(digest + "\n", encoding="utf-8")
-        (NOTES_DIR / f"{today}_raw.txt").write_text(raw_audit + "\n", encoding="utf-8")
-        seen.update(new_urls)
-        save_seen(seen)
-
-    print(
-        f"[INFO] Sent Telugu digest + {len(note_images)} image(s) from "
-        f"{len(sources)} source(s): {', '.join(s['name'] for s in sources)}",
-        flush=True,
-    )
-
-
-if __name__ == "__main__":
-    main()
+    out
