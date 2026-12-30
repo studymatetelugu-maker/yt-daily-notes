@@ -394,7 +394,6 @@ def detect_telugu_font_family() -> str:
 def has_pango_view() -> bool:
     return subprocess.run(["which", "pango-view"], capture_output=True).returncode == 0
 
-
 def render_telugu_page_pango(
     header: str,
     page_cards: list[list[tuple[str, str]]],
@@ -408,33 +407,33 @@ def render_telugu_page_pango(
         return re.sub(r"\s+", " ", s).strip()
 
     esc = html.escape
-    card_html_parts = []
+    card_blocks: list[str] = []
     for card in page_cards:
-        lines_html = []
+        lines_markup: list[str] = []
         for ln, kind in card:
             clean = sanitize_text(ln)
             if not clean:
                 continue
             if kind == "question":
-                lines_html.append(
+                lines_markup.append(
                     f'<span foreground="{Q_COLOR}" weight="bold" size="24000">{esc(clean)}</span>'
                 )
             elif kind == "tag":
-                lines_html.append(
+                lines_markup.append(
                     f'<span foreground="#6B7280" size="18500">{esc(clean)}</span>'
                 )
             else:
-                lines_html.append(
+                lines_markup.append(
                     f'<span foreground="{A_COLOR}" size="21500">{esc(clean)}</span>'
                 )
-        if lines_html:
-            card_html_parts.append("<br/>".join(lines_html))
+        if lines_markup:
+            card_blocks.append("\n".join(lines_markup))
 
-    body_markup = "<br/><br/>".join(card_html_parts)
+    body_markup = "\n\n".join(card_blocks)
+    header_markup = f'<span weight="bold" size="26000" foreground="{A_COLOR}">{esc(sanitize_text(header))}</span>'
     markup = (
-        f'<span font_family="{esc(font_family)}, Noto Sans Telugu, Lohit Telugu, Sans">'
-        f'<span weight="bold" size="26000" foreground="{A_COLOR}">{esc(sanitize_text(header))}</span>'
-        f"<br/><br/>{body_markup}</span>"
+        f'<span font_family="{esc(font_family)}, Lohit Telugu, Noto Sans Telugu, Sans">'
+        f"{header_markup}\n\n{body_markup}</span>"
     )
 
     with tempfile.NamedTemporaryFile("w", suffix=".markup", encoding="utf-8", delete=False) as tf:
@@ -473,6 +472,7 @@ def render_telugu_page_pango(
     finally:
         markup_path.unlink(missing_ok=True)
         out_path.unlink(missing_ok=True)
+
 
 
 def render_note_images(
