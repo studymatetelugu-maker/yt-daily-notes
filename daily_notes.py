@@ -2,6 +2,7 @@ import html
 import json
 import os
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import urllib.request
@@ -12,6 +13,15 @@ STATE_FILE = Path("seen_articles.json")
 NOTES_DIR = Path("notes")
 IST = timezone(timedelta(hours=5, minutes=30))
 
+MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash",
+]
+
+MAX_CHARS_PER_SOURCE = 28000
+MAX_OUTPUT_TOKENS = 16384
+TELEGRAM_CHUNK_LIMIT = 3800
+
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -20,19 +30,31 @@ HEADERS = {
     )
 }
 
-PROMPT = """You are preparing daily current affairs cards for Indian competitive exam aspirants (SSC, Banking, Railways, State PCS, UPSC).
-Using ONLY the verified facts in the provided pages (never add outside facts, dates, or numbers):
-1. Deduplicate overlapping stories and extract **ALL exam-relevant current news items** for the day—do NOT cap at 10 or any fixed number.
-2. Exclude static GK, quizzes, course/pass ads, and fluff.
-3. Format EVERY item using this exact, scannable card layout (easy to read on mobile & turn into 9:16 carousel/Shorts slides):
+SOURCE_EXTRACT_PROMPT = """Extract ALL exam-relevant current news items from this single source page.
+Do NOT cap at 10 or any fixed count. Do NOT invent outside facts, dates, or numbers.
+Exclude static GK, quizzes, course/pass ads, and fluff.
+
+For each distinct item, output one block:
+- Title: <short headline>
+- Category: <National | Economy | Banking | Defence | Science & Tech | Appointments | Awards | Sports | International | Polity | Environment>
+- Core: <one crisp sentence stating the takeaway>
+- Facts: <verified names, dates, places, figures, committees, or acts from the text; or None>
+- Angle: <3-6 words on what to revise>
+"""
+
+MERGE_FORMAT_PROMPT = """You are preparing daily current affairs cards for Indian competitive exam aspirants (SSC, Banking, Railways, State PCS, UPSC).
+Using ONLY the extracted items below:
+1. Deduplicate overlapping stories across sources while keeping EVERY distinct, exam-relevant item (do NOT cap at 10).
+2. Preserve exact names, dates, places, and figures from the extracted items; never add outside facts.
+3. Format EVERY item with this exact scannable card layout:
 
 NN | [Category] Short Punchy Headline
 Core: One crisp sentence stating the exact takeaway.
-Key facts: Only verified names, dates, places, figures, committees, or acts from the source (omit if none).
-Exam angle: 3–6 words on what to revise (e.g., Polity / Art. 356, Banking / Repo, Schemes).
-Source: <AffairsCloud | NEXT IAS | Insights IAS>
+Key facts: Verified names, dates, places, figures, committees, or acts (omit line if none).
+Exam angle: 3-6 words on what to revise.
+Source: <exact source name(s)>
 
-4. End with a short "Sources Used" list of the exact URLs fetched.
+4. End with a short "Sources Used" section listing the exact URLs.
 """
 
 
@@ -43,7 +65,12 @@ def fetch_html(url: str) -> str:
 
 
 def html_to_text(raw_html: str) -> str:
-    cleaned = re.sub(r"<(script|style|noscript)[^>]*>.*?</\1>", " ", raw_html, flags=re.S | re.I)
+    cleaned = re.sub(
+        r"<(script|style|noscript|nav|footer|header)[^>]*>.*?</\1>",
+        " ",
+        raw_html,
+        flags=re.S | re.I,
+    )
     cleaned = re.sub(r"<[^>]+>", "\n", cleaned)
     cleaned = html.unescape(cleaned)
     lines = [re.sub(r"\s+", " ", line).strip() for line in cleaned.splitlines()]
@@ -51,19 +78,40 @@ def html_to_text(raw_html: str) -> str:
     return "\n".join(lines)
 
 
+def slice_text_cleanly(text: str, max_chars: int) -> list[str]:
+    if len(text) <= max_chars:
+        return [text]
+    parts = []
+    start = 0
+    while start < len(text):
+        end = min(start + max_chars, len(text))
+        if end < len(text):
+            split_at = text.rfind("\n", start, end)
+            if split_at > start + int(max_chars * 0.6):
+                end = split_at
+        parts.append(text[start:end].strip())
+        start = end
+    return [p for p in parts if p]
+
+
 def load_seen() -> set[str]:
-    return set(json.loads(STATE_FILE.read_text(encoding="utf-8"))) if STATE_FILE.exists() else set()
+    if not STATE_FILE.exists():
+        return set()
+    return set(json.loads(STATE_FILE.read_text(encoding="utf-8")))
 
 
 def save_seen(seen: set[str]) -> None:
-    STATE_FILE.write_text(json.dumps(sorted(seen)[-300:], indent=2) + "\n", encoding="utf-8")
+    STATE_FILE.write_text(
+        json.dumps(sorted(seen)[-300:], indent=2) + "\n",
+        encoding="utf-8",
+    )
 
 
 def find_affairscloud_url(now_ist: datetime) -> str | None:
     day_str = str(now_ist.day)
     month_year = now_ist.strftime("%B-%Y").lower()
     pattern = re.compile(
-        r'https://affairscloud\.com/current-affairs-\d{1,2}(?:-\d{1,2})?-[a-z]+-20\d{2}/',
+        r"https://affairscloud\.com/current-affairs-\d{1,2}(?:-\d{1,2})?-[a-z]+-20\d{2}/",
         re.I,
     )
     for index_url in ("https://affairscloud.com/news/", "https://affairscloud.com/"):
@@ -83,7 +131,7 @@ def find_affairscloud_url(now_ist: datetime) -> str | None:
 def find_nextias_url(now_ist: datetime) -> str | None:
     today_slug = now_ist.strftime("%d-%m-%Y")
     pattern = re.compile(
-        rf'(?:https://www\.nextias\.com)?(/ca/headlines-of-the-day/{today_slug}/\d+/?)',
+        rf"(?:https://www\.nextias\.com)?(/ca/headlines-of-the-day/{today_slug}/\d+/?)",
         re.I,
     )
     for index_url in (
@@ -101,9 +149,9 @@ def find_nextias_url(now_ist: datetime) -> str | None:
     return None
 
 
-def find_insights_url(now_ist: datetime) -> str | None:
+def find_insights_url() -> str | None:
     pattern = re.compile(
-        r'https://www\.insightsonindia\.com/20\d{2}/\d{2}/\d{2}/upsc-current-affairs-[a-z0-9-]+/',
+        r"https://www\.insightsonindia\.com/20\d{2}/\d{2}/\d{2}/upsc-current-affairs-[a-z0-9-]+/",
         re.I,
     )
     try:
@@ -116,34 +164,98 @@ def find_insights_url(now_ist: datetime) -> str | None:
     return None
 
 
+def call_gemini_with_retry(client: genai.Client, contents: list[str]) -> str:
+    last_err = None
+    for model_name in MODELS:
+        for attempt in range(1, 4):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=contents,
+                    config=types.GenerateContentConfig(max_output_tokens=MAX_OUTPUT_TOKENS),
+                )
+                text = (response.text or "").strip()
+                if text:
+                    return text
+                raise RuntimeError("Empty response from Gemini.")
+            except Exception as e:
+                last_err = e
+                msg = str(e)
+                if any(tok in msg for tok in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED")):
+                    sleep_s = 5 * (2 ** (attempt - 1))
+                    print(
+                        f"[WARN] {model_name} attempt {attempt} transient error: {msg[:90]}. "
+                        f"Retrying in {sleep_s}s...",
+                        flush=True,
+                    )
+                    time.sleep(sleep_s)
+                else:
+                    raise
+    raise RuntimeError(f"All Gemini models failed after retries: {last_err}")
+
+
 def build_digest(client: genai.Client, sources: list[dict], today: str) -> str:
-    blocks = []
-    urls = []
+    extracted_blocks = []
+    source_lines = []
+
     for s in sources:
-        urls.append(f"- {s['name']}: {s['url']}")
-        blocks.append(f"=== {s['name']} ({s['url']}) ===\n{s['text'][:24000]}")
+        source_lines.append(f"- {s['name']}: {s['url']}")
+        chunks = slice_text_cleanly(s["text"], MAX_CHARS_PER_SOURCE)
+        for idx, chunk in enumerate(chunks, 1):
+            part_label = f" (part {idx}/{len(chunks)})" if len(chunks) > 1 else ""
+            extracted = call_gemini_with_retry(
+                client,
+                [
+                    SOURCE_EXTRACT_PROMPT,
+                    f"Source: {s['name']}{part_label}\nURL: {s['url']}\n\n{chunk}",
+                ],
+            )
+            extracted_blocks.append(f"### {s['name']}{part_label}\n{extracted}")
 
-    combined_text = "\n\n".join(blocks)
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=[PROMPT, f"Date: {today}\n\n{combined_text}"],
-        config=types.GenerateContentConfig(max_output_tokens=8192),
+    merged_input = "\n\n".join(extracted_blocks)
+    # Guard input size for the final merge pass while keeping high item density.
+    if len(merged_input) > 120000:
+        merged_input = "\n\n".join(slice_text_cleanly(merged_input, 120000)[:1])
+
+    formatted_cards = call_gemini_with_retry(
+        client,
+        [
+            MERGE_FORMAT_PROMPT,
+            f"Date: {today}\nSources:\n" + "\n".join(source_lines) + f"\n\nExtracted Items:\n{merged_input}",
+        ],
     )
-    body = (response.text or "No summary returned.").strip()
-    return f"📅 Daily Current Affairs — {today}\n\n{body}\n\nSources:\n" + "\n".join(urls)
+
+    return (
+        f"📅 Daily Current Affairs — {today}\n\n"
+        f"{formatted_cards}\n\n"
+        f"Sources Used:\n" + "\n".join(source_lines)
+    )
 
 
-def split_blocks(text: str, limit: int = 3800) -> list[str]:
+def split_blocks(text: str, limit: int = TELEGRAM_CHUNK_LIMIT) -> list[str]:
     chunks = []
     current = ""
     for block in text.split("\n\n"):
-        candidate = f"{current}\n\n{block}".strip() if current else block
+        block = block.strip()
+        if not block:
+            continue
+        candidate = f"{current}\n\n{block}" if current else block
         if len(candidate) <= limit:
             current = candidate
         else:
             if current:
                 chunks.append(current)
-            current = block[:limit]
+            if len(block) <= limit:
+                current = block
+            else:
+                for line in block.splitlines():
+                    line_cand = f"{current}\n{line}" if current else line
+                    if len(line_cand) <= limit:
+                        current = line_cand
+                    else:
+                        if current:
+                            chunks.append(current)
+                        current = line[:limit]
     if current:
         chunks.append(current)
     return chunks
@@ -151,10 +263,13 @@ def split_blocks(text: str, limit: int = 3800) -> list[str]:
 
 def send_telegram(token: str, chat_id: str, text: str) -> None:
     endpoint = f"https://api.telegram.org/bot{token}/sendMessage"
-    for part in split_blocks(text, limit=3800):
+    parts = split_blocks(text, limit=TELEGRAM_CHUNK_LIMIT)
+    total = len(parts)
+    for idx, part in enumerate(parts, 1):
+        payload_text = f"({idx}/{total})\n{part}" if total > 1 else part
         payload = json.dumps({
             "chat_id": chat_id,
-            "text": part,
+            "text": payload_text[:4096],
             "disable_web_page_preview": True,
         }).encode("utf-8")
         req = urllib.request.Request(
@@ -164,6 +279,8 @@ def send_telegram(token: str, chat_id: str, text: str) -> None:
             method="POST",
         )
         urllib.request.urlopen(req, timeout=25).read()
+        if idx < total:
+            time.sleep(0.5)
 
 
 def main() -> None:
@@ -174,7 +291,7 @@ def main() -> None:
     candidates = [
         ("AffairsCloud", find_affairscloud_url(now_ist)),
         ("NEXT IAS", find_nextias_url(now_ist)),
-        ("Insights IAS", find_insights_url(now_ist)),
+        ("Insights IAS", find_insights_url()),
     ]
 
     sources = []
@@ -215,7 +332,11 @@ def main() -> None:
 
     seen.update(new_urls)
     save_seen(seen)
-    print(f"[INFO] Sent digest from {len(sources)} source(s): {', '.join(s['name'] for s in sources)}", flush=True)
+    print(
+        f"[INFO] Sent digest from {len(sources)} source(s): "
+        f"{', '.join(s['name'] for s in sources)}",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":
