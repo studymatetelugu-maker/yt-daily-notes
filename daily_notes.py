@@ -73,7 +73,7 @@ A. <ఖచ్చితమైన గణాంకాలు/తేదీలతో 1
 
 5. Leave one blank line between items.
 6. Do NOT add extra labels on items.
-7. Put all source URLs only once at the very end under "Sources:".
+7. Do NOT include a Sources section inside the items.
 """
 
 
@@ -233,6 +233,8 @@ def renumber_qa_digest(text: str) -> str:
     out_lines = []
     q_pattern = re.compile(r"^\s*Q\d*[\.:]\s*(.+)$", re.I)
     for line in text.splitlines():
+        if re.match(r"^\s*Sources:\s*$", line, re.I):
+            break
         m = q_pattern.match(line)
         if m:
             q_counter += 1
@@ -266,25 +268,35 @@ def build_digest(client: genai.Client, sources: list[dict], today: str) -> tuple
             extracted_blocks.append(f"### {s['name']}{part_label}\n{extracted}")
 
     raw_audit = "\n\n".join(extracted_blocks)
-    # Keep full multi-chunk coverage for merge instead of hard-slicing at 120k.
     merge_chunks = slice_text_cleanly(raw_audit, 90000)
     merged_outputs = []
     for idx, m_chunk in enumerate(merge_chunks, 1):
-        part_note = f"\n(Batch {idx}/{len(merge_chunks)} — keep numbering starting at 1; script will renumber.)" if len(merge_chunks) > 1 else ""
+        part_note = (
+            f"\n(Batch {idx}/{len(merge_chunks)} — keep numbering starting at 1; script will renumber.)"
+            if len(merge_chunks) > 1
+            else ""
+        )
         formatted = call_gemini_with_retry(
             client,
             [
                 MERGE_FORMAT_PROMPT + part_note,
-                f"Date: {today}\nSources:\n" + "\n".join(source_lines) + f"\n\nExtracted Items:\n{m_chunk}",
+                f"Date: {today}\n\nExtracted Items:\n{m_chunk}",
             ],
         )
-        merged_outputs.append(formatted)
+        cleaned_batch = re.split(r"\n+Sources:\s*\n", formatted, maxsplit=1)[0].strip()
+        merged_outputs.append(cleaned_batch)
 
     formatted_posts = renumber_qa_digest("\n\n".join(merged_outputs))
+
+    unique_sources = []
+    for line in source_lines:
+        if line not in unique_sources:
+            unique_sources.append(line)
+
     digest = (
         f"డైలీ కరెంట్ అఫైర్స్ Q&A — {today}\n\n"
         f"{formatted_posts}\n\n"
-        f"Sources:\n" + "\n".join(source_lines)
+        f"Sources:\n" + "\n".join(unique_sources)
     )
     return digest, raw_audit
 
@@ -376,7 +388,6 @@ def render_telugu_page_pango(
     width: int = NOTE_WIDTH,
     height: int = NOTE_HEIGHT,
 ) -> bytes:
-    """Render a crisp Telugu Q&A page via Pango markup, with stderr logging & safe fallback."""
     def sanitize_text(s: str) -> str:
         s = html.unescape(s)
         s = re.sub(r"<[^>]+>", " ", s)
@@ -417,6 +428,10 @@ def render_telugu_page_pango(
         markup_path = Path(tf.name)
     out_path = markup_path.with_suffix(".png")
 
+    env = os.environ.copy()
+    env["LANG"] = "te_IN.UTF-8"
+    env["LC_ALL"] = "C.UTF-8"
+
     try:
         cmd = [
             "pango-view",
@@ -427,35 +442,31 @@ def render_telugu_page_pango(
             "--output", str(out_path),
             str(markup_path),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = subprocess.run(cmd, capture_output=True, text=True, env=env)
         if res.returncode != 0:
             print(f"[ERROR] pango-view failed (rc={res.returncode}): {res.stderr.strip()}", flush=True)
-            print(f"[DEBUG] markup preview: {markup[:600]}", flush=True)
-            # Fallback to plain-text pango-view without --markup
-            plain_text = sanitize_text(header) + "\n\n" + "\n\n".join(
-                "\n".join(sanitize_text(ln) for ln, _ in card) for card in page_cards
-            )
-            markup_path.write_text(plain_text, encoding="utf-8")
-            res2 = subprocess.run(
-                [
-                    "pango-view",
-                    "--background", "#FFFFFF",
-                    "--width", str(width - 128),
-                    "--margin", "56",
-                    "--output", str(out_path),
-                    str(markup_path),
-                ],
-                capture_output=True,
-                text=True,
-            )
-            if res2.returncode != 0:
-                print(f"[ERROR] plain pango-view also failed: {res2.stderr.strip()}", flush=True)
-                img = Image.new("RGB", (width, height), "#FFFFFF")
-                draw = ImageDraw.Draw(img)
-                draw.text((64, 60), sanitize_text(header), fill=A_COLOR, font=ImageFont.load_default())
-                buf = BytesIO()
-                img.save(buf, format="PNG")
-                return buf.getvalue()
+            img = Image.new("RGB", (width, height), "#FFFFFF")
+            draw = ImageDraw.Draw(img)
+            font = ImageFont.load_default()
+            draw.text((64, 48), sanitize_text(header), fill=A_COLOR, font=font)
+            y = 110
+            for card in page_cards:
+                for ln, kind in card:
+                    color = Q_COLOR if kind == "question" else ("#6B7280" if kind == "tag" else A_COLOR)
+                    clean = sanitize_text(ln)
+                    for chunk in [clean[i:i + 72] for i in range(0, len(clean), 72)]:
+                        draw.text((64, y), chunk, fill=color, font=font)
+                        y += 24
+                        if y > height - 60:
+                            break
+                    if y > height - 60:
+                        break
+                y += 14
+                if y > height - 60:
+                    break
+            buf = BytesIO()
+            img.save(buf, format="PNG")
+            return buf.getvalue()
 
         rendered = Image.open(out_path).convert("RGB")
         canvas = Image.new("RGB", (width, height), "#FFFFFF")
@@ -472,7 +483,6 @@ def render_telugu_page_pango(
         out_path.unlink(missing_ok=True)
 
 
-
 def render_note_images(
     text: str,
     today: str,
@@ -482,7 +492,6 @@ def render_note_images(
     body_text = renumber_qa_digest(text.split("\n\nSources:\n")[0])
     cards = parse_qa_cards(body_text)
 
-    # Approximate 6-7 cards per page for Pango; fallback Pillow uses exact line packing.
     cards_per_page = 6
     pages = [cards[i:i + cards_per_page] for i in range(0, len(cards), cards_per_page)] or [[[]]]
     use_pango = has_pango_view()
@@ -494,24 +503,7 @@ def render_note_images(
         header = f"డైలీ కరెంట్ అఫైర్స్ Q&A • {today}"
         if total_pages > 1:
             header += f" ({idx}/{total_pages})"
-        if use_pango:
-            png = render_telugu_page_pango(header, page_cards, width=width, height=height)
-        else:
-            img = Image.new("RGB", (width, height), "#FFFFFF")
-            draw = ImageDraw.Draw(img)
-            font = ImageFont.load_default()
-            y = 60
-            draw.text((64, y), header, fill=A_COLOR, font=font)
-            y += 40
-            for card in page_cards:
-                for ln, kind in card:
-                    color = Q_COLOR if kind == "question" else ("#6B7280" if kind == "tag" else A_COLOR)
-                    draw.text((64, y), ln, fill=color, font=font)
-                    y += 26
-                y += 18
-            buf = BytesIO()
-            img.save(buf, format="PNG")
-            png = buf.getvalue()
+        png = render_telugu_page_pango(header, page_cards, width=width, height=height)
         images_bytes.append(png)
         print(f"[DEBUG] Page {idx}/{total_pages}: {len(png)} bytes", flush=True)
     return images_bytes
