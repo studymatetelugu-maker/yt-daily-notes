@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import urllib.request
 from google import genai
+from google.genai import types
 
 STATE_FILE = Path("seen_articles.json")
 NOTES_DIR = Path("notes")
@@ -19,17 +20,19 @@ HEADERS = {
     )
 }
 
-PROMPT = """You are creating daily current affairs content for Indian competitive exam aspirants (SSC, Banking, Railways, State PCS, UPSC).
-Below are today's daily current affairs pages from AffairsCloud, NEXT IAS (Headlines of the Day), and Insights IAS.
-Using ONLY the verified facts provided in these pages (do NOT add outside facts, dates, or numbers):
-1. Deduplicate overlapping topics and select the **10 most exam-relevant CURRENT news items**.
-2. Format them as clean Markdown ready to share on Instagram or YouTube Shorts:
-   - **Numbered 1 to 10**
-   - **Headline (bold)** + 1–2 concise, factual sentences including exact names, dates, places, and numbers from the source.
-   - Add a short **[Category]** tag (e.g., National, Economy, Banking, Defence, Science & Tech, Appointments, Awards, Sports, International, Polity, Environment).
-   - End each point with *Source: <AffairsCloud / NEXT IAS / Insights IAS>*.
-3. **Exclude** static GK, quiz promos, course ads, and editorial filler.
-4. At the end, list the exact source URLs used.
+PROMPT = """You are preparing daily current affairs cards for Indian competitive exam aspirants (SSC, Banking, Railways, State PCS, UPSC).
+Using ONLY the verified facts in the provided pages (never add outside facts, dates, or numbers):
+1. Deduplicate overlapping stories and extract **ALL exam-relevant current news items** for the day—do NOT cap at 10 or any fixed number.
+2. Exclude static GK, quizzes, course/pass ads, and fluff.
+3. Format EVERY item using this exact, scannable card layout (easy to read on mobile & turn into 9:16 carousel/Shorts slides):
+
+NN | [Category] Short Punchy Headline
+Core: One crisp sentence stating the exact takeaway.
+Key facts: Only verified names, dates, places, figures, committees, or acts from the source (omit if none).
+Exam angle: 3–6 words on what to revise (e.g., Polity / Art. 356, Banking / Repo, Schemes).
+Source: <AffairsCloud | NEXT IAS | Insights IAS>
+
+4. End with a short "Sources Used" list of the exact URLs fetched.
 """
 
 
@@ -79,7 +82,6 @@ def find_affairscloud_url(now_ist: datetime) -> str | None:
 
 def find_nextias_url(now_ist: datetime) -> str | None:
     today_slug = now_ist.strftime("%d-%m-%Y")
-    # Matches links like: /ca/headlines-of-the-day/30-12-2026/91880/
     pattern = re.compile(
         rf'(?:https://www\.nextias\.com)?(/ca/headlines-of-the-day/{today_slug}/\d+/?)',
         re.I,
@@ -100,9 +102,8 @@ def find_nextias_url(now_ist: datetime) -> str | None:
 
 
 def find_insights_url(now_ist: datetime) -> str | None:
-    date_path = now_ist.strftime("/%Y/%m/%d/")
     pattern = re.compile(
-        rf'https://www\.insightsonindia\.com{date_path}upsc-current-affairs-[a-z0-9-]+/',
+        r'https://www\.insightsonindia\.com/20\d{2}/\d{2}/\d{2}/upsc-current-affairs-[a-z0-9-]+/',
         re.I,
     )
     try:
@@ -120,24 +121,40 @@ def build_digest(client: genai.Client, sources: list[dict], today: str) -> str:
     urls = []
     for s in sources:
         urls.append(f"- {s['name']}: {s['url']}")
-        blocks.append(f"=== {s['name']} ({s['url']}) ===\n{s['text'][:18000]}")
+        blocks.append(f"=== {s['name']} ({s['url']}) ===\n{s['text'][:24000]}")
 
     combined_text = "\n\n".join(blocks)
     response = client.models.generate_content(
         model="gemini-3.5-flash-lite",
         contents=[PROMPT, f"Date: {today}\n\n{combined_text}"],
+        config=types.GenerateContentConfig(max_output_tokens=8192),
     )
     body = (response.text or "No summary returned.").strip()
-    return f"# Daily Current Affairs ({today})\n\n{body}\n\nSources:\n" + "\n".join(urls)
+    return f"📅 Daily Current Affairs — {today}\n\n{body}\n\nSources:\n" + "\n".join(urls)
+
+
+def split_blocks(text: str, limit: int = 3800) -> list[str]:
+    chunks = []
+    current = ""
+    for block in text.split("\n\n"):
+        candidate = f"{current}\n\n{block}".strip() if current else block
+        if len(candidate) <= limit:
+            current = candidate
+        else:
+            if current:
+                chunks.append(current)
+            current = block[:limit]
+    if current:
+        chunks.append(current)
+    return chunks
 
 
 def send_telegram(token: str, chat_id: str, text: str) -> None:
     endpoint = f"https://api.telegram.org/bot{token}/sendMessage"
-    chunk_size = 3800
-    for i in range(0, len(text), chunk_size):
+    for part in split_blocks(text, limit=3800):
         payload = json.dumps({
             "chat_id": chat_id,
-            "text": text[i:i + chunk_size],
+            "text": part,
             "disable_web_page_preview": True,
         }).encode("utf-8")
         req = urllib.request.Request(
