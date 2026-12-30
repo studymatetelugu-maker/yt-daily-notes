@@ -4,10 +4,12 @@ import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 import urllib.request
 from google import genai
 from google.genai import types
+from PIL import Image, ImageDraw, ImageFont
 
 STATE_FILE = Path("seen_articles.json")
 NOTES_DIR = Path("notes")
@@ -21,6 +23,9 @@ MODELS = [
 MAX_CHARS_PER_SOURCE = 28000
 MAX_OUTPUT_TOKENS = 16384
 TELEGRAM_CHUNK_LIMIT = 3800
+
+NOTE_WIDTH = 1080
+NOTE_HEIGHT = 1350  # 4:5 Instagram carousel; switch to 1920 for 9:16 Story/Reel
 
 HEADERS = {
     "User-Agent": (
@@ -223,7 +228,7 @@ def build_digest(client: genai.Client, sources: list[dict], today: str) -> str:
     )
 
     return (
-        f"📅 Daily Current Affairs — {today}\n\n"
+        f"Daily Current Affairs — {today}\n\n"
         f"{formatted_posts}\n\n"
         f"Sources:\n" + "\n".join(source_lines)
     )
@@ -278,6 +283,152 @@ def send_telegram(token: str, chat_id: str, text: str) -> None:
             time.sleep(0.5)
 
 
+def load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    candidates = (
+        [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        ]
+        if bold
+        else [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        ]
+    )
+    for path in candidates:
+        if Path(path).exists():
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default()
+
+
+def wrap_line(
+    text: str,
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+    max_width: int,
+    draw: ImageDraw.ImageDraw,
+) -> list[str]:
+    if not text.strip():
+        return [""]
+    words = text.split()
+    lines, current = [], ""
+    for word in words:
+        test = f"{current} {word}".strip()
+        if draw.textlength(test, font=font) <= max_width:
+            current = test
+        else:
+            if current:
+                lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    return lines
+
+
+def render_note_images(
+    text: str,
+    today: str,
+    width: int = NOTE_WIDTH,
+    height: int = NOTE_HEIGHT,
+) -> list[bytes]:
+    margin_x, top_y, bottom_y = 80, 130, 100
+    max_width = width - (margin_x * 2)
+
+    title_font = load_font(38, bold=True)
+    headline_font = load_font(34, bold=True)
+    body_font = load_font(31, bold=False)
+    tag_font = load_font(27, bold=False)
+    line_height = 46
+
+    body_text = text.split("\n\nSources:\n")[0]
+    raw_lines = [ln.strip() for ln in body_text.splitlines()]
+
+    # Build styled lines: (text, kind) where kind is headline | body | tag | gap
+    styled_lines: list[tuple[str, str]] = []
+    headline_re = re.compile(r"^\d+\.\s+")
+    for ln in raw_lines:
+        if not ln or ln.startswith("Daily Current Affairs"):
+            if styled_lines and styled_lines[-1][1] != "gap":
+                styled_lines.append(("", "gap"))
+            continue
+        if headline_re.match(ln):
+            font, kind = headline_font, "headline"
+        elif ln.startswith("#"):
+            font, kind = tag_font, "tag"
+        else:
+            font, kind = body_font, "body"
+
+        dummy = Image.new("RGB", (width, height), "#FFFFFF")
+        draw = ImageDraw.Draw(dummy)
+        for wrapped in wrap_line(ln, font, max_width, draw):
+            styled_lines.append((wrapped, kind))
+
+    usable_h = height - top_y - bottom_y
+    lines_per_page = max(1, usable_h // line_height)
+    pages = [
+        styled_lines[i:i + lines_per_page]
+        for i in range(0, len(styled_lines), lines_per_page)
+    ]
+
+    images_bytes = []
+    total_pages = len(pages)
+    for idx, page_lines in enumerate(pages, 1):
+        img = Image.new("RGB", (width, height), "#FFFFFF")
+        draw = ImageDraw.Draw(img)
+
+        header = f"Daily Current Affairs  •  {today}"
+        if total_pages > 1:
+            header += f"  ({idx}/{total_pages})"
+        draw.text((margin_x, 54), header, fill="#111827", font=title_font)
+        draw.line([(margin_x, 108), (width - margin_x, 108)], fill="#E5E7EB", width=2)
+
+        y = top_y
+        for line, kind in page_lines:
+            if kind == "gap":
+                y += int(line_height * 0.55)
+                continue
+            if kind == "headline":
+                draw.text((margin_x, y), line, fill="#111827", font=headline_font)
+            elif kind == "tag":
+                draw.text((margin_x, y), line, fill="#4B5563", font=tag_font)
+            else:
+                draw.text((margin_x, y), line, fill="#1F2937", font=body_font)
+            y += line_height
+
+        buf = BytesIO()
+        img.save(buf, format="PNG")
+        images_bytes.append(buf.getvalue())
+
+    return images_bytes
+
+
+def send_telegram_photo(token: str, chat_id: str, png_bytes: bytes, caption: str = "") -> None:
+    boundary = "----StudyMateBoundary7MA4YWxkTrZu0gW"
+    parts = [
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="chat_id"\r\n\r\n{chat_id}\r\n'.encode("utf-8"),
+    ]
+    if caption:
+        parts.append(
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="caption"\r\n\r\n{caption[:1024]}\r\n'.encode("utf-8")
+        )
+    parts.append(
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="photo"; filename="notes.png"\r\n'
+        f"Content-Type: image/png\r\n\r\n".encode("utf-8")
+        + png_bytes
+        + f"\r\n--{boundary}--\r\n".encode("utf-8")
+    )
+    body = b"".join(parts)
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{token}/sendPhoto",
+        data=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        method="POST",
+    )
+    urllib.request.urlopen(req, timeout=30).read()
+
+
 def main() -> None:
     now_ist = datetime.now(IST)
     today = now_ist.strftime("%Y-%m-%d")
@@ -319,17 +470,23 @@ def main() -> None:
     NOTES_DIR.mkdir(parents=True, exist_ok=True)
     (NOTES_DIR / f"{today}.md").write_text(digest + "\n", encoding="utf-8")
 
-    send_telegram(
-        os.environ["TELEGRAM_BOT_TOKEN"],
-        os.environ["TELEGRAM_CHAT_ID"],
-        digest,
-    )
+    token = os.environ["TELEGRAM_BOT_TOKEN"]
+    chat_id = os.environ["TELEGRAM_CHAT_ID"]
+
+    send_telegram(token, chat_id, digest)
+
+    note_images = render_note_images(digest, today)
+    for idx, png in enumerate(note_images, 1):
+        caption = f"Notes ({idx}/{len(note_images)}) — {today}" if len(note_images) > 1 else f"Notes — {today}"
+        send_telegram_photo(token, chat_id, png, caption=caption)
+        if idx < len(note_images):
+            time.sleep(0.5)
 
     seen.update(new_urls)
     save_seen(seen)
     print(
-        f"[INFO] Sent digest from {len(sources)} source(s): "
-        f"{', '.join(s['name'] for s in sources)}",
+        f"[INFO] Sent digest + {len(note_images)} note image(s) from "
+        f"{len(sources)} source(s): {', '.join(s['name'] for s in sources)}",
         flush=True,
     )
 
