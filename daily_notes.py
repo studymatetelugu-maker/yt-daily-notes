@@ -2,6 +2,7 @@ import html
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -13,11 +14,10 @@ import urllib.error
 import urllib.request
 from google import genai
 from google.genai import types
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 STATE_FILE = Path("seen_articles.json")
 NOTES_DIR = Path("notes")
-DEBUG_IMG_DIR = Path("debug_images")
 IST = timezone(timedelta(hours=5, minutes=30))
 
 MODELS = [
@@ -255,7 +255,6 @@ def build_digest(client: genai.Client, sources: list[dict], today: str) -> tuple
     for s in sources:
         source_lines.append(f"- {s['name']}: {s['url']}")
         chunks = slice_text_cleanly(s["text"], MAX_CHARS_PER_SOURCE)
-        print(f"[DEBUG] {s['name']} split into {len(chunks)} chunk(s).", flush=True)
         for idx, chunk in enumerate(chunks, 1):
             part_label = f" (part {idx}/{len(chunks)})" if len(chunks) > 1 else ""
             extracted = call_gemini_with_retry(
@@ -392,7 +391,8 @@ def detect_telugu_font_family() -> str:
 
 
 def has_pango_view() -> bool:
-    return subprocess.run(["which", "pango-view"], capture_output=True).returncode == 0
+    return shutil.which("pango-view") is not None
+
 
 def render_telugu_page_pango(
     header: str,
@@ -430,7 +430,10 @@ def render_telugu_page_pango(
             card_blocks.append("\n".join(lines_markup))
 
     body_markup = "\n\n".join(card_blocks)
-    header_markup = f'<span weight="bold" size="26000" foreground="{A_COLOR}">{esc(sanitize_text(header))}</span>'
+    header_markup = (
+        f'<span weight="bold" size="26000" foreground="{A_COLOR}">'
+        f"{esc(sanitize_text(header))}</span>"
+    )
     markup = (
         f'<span font_family="{esc(font_family)}, Lohit Telugu, Noto Sans Telugu, Sans">'
         f"{header_markup}\n\n{body_markup}</span>"
@@ -442,19 +445,22 @@ def render_telugu_page_pango(
     out_path = markup_path.with_suffix(".png")
 
     env = os.environ.copy()
+    env.pop("DISPLAY", None)
     env["LANG"] = "te_IN.UTF-8"
     env["LC_ALL"] = "C.UTF-8"
 
+    pango_args = [
+        "pango-view",
+        "--markup",
+        "--background", "#FFFFFF",
+        "--width", str(width - 128),
+        "--margin", "56",
+        "--output", str(out_path),
+        str(markup_path),
+    ]
+    cmd = ["xvfb-run", "-a", *pango_args] if shutil.which("xvfb-run") else pango_args
+
     try:
-        cmd = [
-            "pango-view",
-            "--markup",
-            "--background", "#FFFFFF",
-            "--width", str(width - 128),
-            "--margin", "56",
-            "--output", str(out_path),
-            str(markup_path),
-        ]
         res = subprocess.run(cmd, capture_output=True, text=True, env=env)
         if res.returncode != 0:
             raise RuntimeError(f"pango-view failed (rc={res.returncode}): {res.stderr.strip()}")
@@ -474,7 +480,6 @@ def render_telugu_page_pango(
         out_path.unlink(missing_ok=True)
 
 
-
 def render_note_images(
     text: str,
     today: str,
@@ -485,8 +490,6 @@ def render_note_images(
         raise RuntimeError("pango-view is not installed on this runner.")
 
     font_family = detect_telugu_font_family()
-    print(f"[DEBUG] Renderer selected: pango-view (font_family={font_family})", flush=True)
-
     body_text = renumber_qa_digest(text.split("\n\nSources:\n")[0])
     cards = parse_qa_cards(body_text)
 
@@ -501,7 +504,6 @@ def render_note_images(
             header += f" ({idx}/{total_pages})"
         png = render_telugu_page_pango(header, page_cards, font_family=font_family, width=width, height=height)
         images_bytes.append(png)
-        print(f"[DEBUG] Page {idx}/{total_pages}: {len(png)} bytes", flush=True)
     return images_bytes
 
 
@@ -555,13 +557,9 @@ def main() -> None:
             raise RuntimeError(f"Missing required environment variable: {var}")
 
     force_run = env_flag("FORCE_RUN", default=False)
-    debug_images = env_flag("DEBUG_IMAGES", default=False)
-    debug_skip_text = env_flag("DEBUG_SKIP_TEXT", default=False)
-
     now_ist = datetime.now(IST)
     today = now_ist.strftime("%Y-%m-%d")
     seen = load_seen()
-    print(f"[DEBUG] IST date={today}, force_run={force_run}, debug_images={debug_images}", flush=True)
 
     candidates = [
         ("AffairsCloud", find_affairscloud_url(now_ist)),
@@ -599,16 +597,11 @@ def main() -> None:
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
 
-    if not debug_skip_text:
-        send_telegram(token, chat_id, digest)
+    send_telegram(token, chat_id, digest)
 
     try:
         note_images = render_note_images(digest, today)
-        if debug_images:
-            DEBUG_IMG_DIR.mkdir(parents=True, exist_ok=True)
         for idx, png in enumerate(note_images, 1):
-            if debug_images:
-                (DEBUG_IMG_DIR / f"{today}_te_page_{idx}.png").write_bytes(png)
             caption = (
                 f"Telugu Q&A ({idx}/{len(note_images)}) — {today}"
                 if len(note_images) > 1
@@ -621,14 +614,11 @@ def main() -> None:
         print("[ERROR] Image render/send failed:\n" + traceback.format_exc(), flush=True)
         raise
 
-    if force_run:
-        print("[DEBUG] FORCE_RUN active: skipping seen_articles.json and notes/ write.", flush=True)
-    else:
-        NOTES_DIR.mkdir(parents=True, exist_ok=True)
-        (NOTES_DIR / f"{today}.md").write_text(digest + "\n", encoding="utf-8")
-        (NOTES_DIR / f"{today}_raw.txt").write_text(raw_audit + "\n", encoding="utf-8")
-        seen.update(new_urls)
-        save_seen(seen)
+    NOTES_DIR.mkdir(parents=True, exist_ok=True)
+    (NOTES_DIR / f"{today}.md").write_text(digest + "\n", encoding="utf-8")
+    (NOTES_DIR / f"{today}_raw.txt").write_text(raw_audit + "\n", encoding="utf-8")
+    seen.update(new_urls)
+    save_seen(seen)
 
     print(
         f"[INFO] Sent Telugu digest + {len(note_images)} image(s) from "
