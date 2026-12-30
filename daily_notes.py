@@ -423,7 +423,7 @@ def render_note_images(
     return images_bytes
 
 
-def send_telegram_photo(token: str, chat_id: str, png_bytes: bytes, caption: str = "") -> None:
+def send_telegram_photo(token: str, chat_id: str, png_bytes: bytes, caption: str = "", retries: int = 3) -> None:
     boundary = "----StudyMateBoundary7MA4YWxkTrZu0gW"
     parts = [
         f"--{boundary}\r\n"
@@ -448,14 +448,24 @@ def send_telegram_photo(token: str, chat_id: str, png_bytes: bytes, caption: str
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            print(f"[DEBUG] Telegram sendPhoto response: {raw}", flush=True)
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="replace")
-        print(f"[ERROR] Telegram sendPhoto HTTP {e.code}: {err_body}", flush=True)
-        raise
+
+    last_err = None
+    for attempt in range(1, retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                resp.read()
+                return
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="replace")
+            print(f"[ERROR] Telegram sendPhoto HTTP {e.code}: {err_body}", flush=True)
+            raise
+        except (urllib.error.URLError, ConnectionResetError, TimeoutError) as e:
+            last_err = e
+            wait_s = 2 * attempt
+            print(f"[WARN] Telegram sendPhoto attempt {attempt} failed ({e}). Retrying in {wait_s}s...", flush=True)
+            time.sleep(wait_s)
+    raise last_err
+
 
 
 def main() -> None:
