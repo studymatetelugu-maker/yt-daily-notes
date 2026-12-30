@@ -22,11 +22,11 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Telugu fonts & Pango
+      - name: Install Telugu fonts & headless Pango
         run: |
           set -e
           sudo apt-get update -qq
-          sudo apt-get install -y -qq pango1.0-tools fontconfig unzip curl fonts-lohit-telu || true
+          sudo apt-get install -y -qq pango1.0-tools fontconfig xvfb unzip curl fonts-lohit-telu || true
           mkdir -p ~/.local/share/fonts/noto-telugu
           if ! fc-list :lang=te | grep -qi "telugu"; then
             curl -fsSL -L -o /tmp/noto-telugu.zip \
@@ -41,20 +41,19 @@ jobs:
       - name: Install Python dependencies
         run: pip install --no-cache-dir google-genai pillow
 
-      - name: Run daily notes script (TELUGU DEBUG)
+      - name: Run daily notes script
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          FORCE_RUN: "true"
-          DEBUG_IMAGES: "true"
-          DEBUG_SKIP_TEXT: "false"
         run: python daily_notes.py
 
-      - name: Upload debug PNG artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: debug-telugu-note-images
-          path: debug_images/*.png
-          if-no-files-found: ignore
+      - name: Commit updated notes and state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add seen_articles.json notes/
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update daily current affairs"
+            git push
+          fi
