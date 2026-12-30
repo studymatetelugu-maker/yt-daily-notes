@@ -12,7 +12,7 @@ permissions:
 jobs:
   run-notes:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -22,23 +22,29 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install dependencies
+      - name: Install Telugu fonts & Pango (for proper Indic shaping)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-core pango1.0-tools librsvg2-bin || true
+          fc-list :lang=te file family | head -n 20 || true
+
+      - name: Install Python dependencies
         run: pip install --no-cache-dir google-genai pillow
 
-      - name: Run daily notes script (FORCE_RUN TEST)
+      - name: Run daily notes script (TELUGU DEBUG)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           FORCE_RUN: "true"
+          DEBUG_IMAGES: "true"
+          DEBUG_SKIP_TEXT: "false"
         run: python daily_notes.py
 
-      - name: Commit updated notes and state
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add seen_articles.json notes/
-          if ! git diff --staged --quiet; then
-            git commit -m "chore: update daily current affairs"
-            git push
-          fi
+      - name: Upload debug PNG artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-telugu-note-images
+          path: debug_images/*.png
+          if-no-files-found: ignore
