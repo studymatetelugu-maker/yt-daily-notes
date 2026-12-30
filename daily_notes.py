@@ -417,7 +417,7 @@ def render_telugu_page_pango(
             card_html_parts.append("<br/>".join(lines_html))
 
     body_markup = "<br/><br/>".join(card_html_parts)
-        markup = (
+    markup = (
         f'<span font_family="Noto Sans Telugu, Lohit Telugu, Noto Serif Telugu, Sans">'
         f'<span weight="bold" size="26000" foreground="{A_COLOR}">{esc(sanitize_text(header))}</span>'
         f"<br/><br/>{body_markup}</span>"
