@@ -22,17 +22,11 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Telugu fonts & Pango (for proper Indic shaping)
+      - name: Install Telugu fonts & Pango
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq fonts-noto-core fonts-noto-extra pango1.0-tools || true
-          fc-list :lang=te file family | head -n 20 || true
-
-      - name: Install Telugu fonts & Pango (for proper Indic shaping)
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq fonts-noto-core pango1.0-tools librsvg2-bin || true
-          fc-list :lang=te file family | head -n 20 || true
+          fc-list :lang=te file family || true
 
       - name: Install Python dependencies
         run: pip install --no-cache-dir google-genai pillow
