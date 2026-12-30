@@ -37,24 +37,22 @@ Exclude static GK, quizzes, course/pass ads, and fluff.
 For each distinct item, output one block:
 - Title: <short headline>
 - Category: <National | Economy | Banking | Defence | Science & Tech | Appointments | Awards | Sports | International | Polity | Environment>
-- Core: <one crisp sentence stating the takeaway>
-- Facts: <verified names, dates, places, figures, committees, or acts from the text; or None>
-- Angle: <3-6 words on what to revise>
+- Summary: <1-2 simple sentences with exact verified names, dates, places, and figures from the text>
 """
 
-MERGE_FORMAT_PROMPT = """You are preparing daily current affairs cards for Indian competitive exam aspirants (SSC, Banking, Railways, State PCS, UPSC).
-Using ONLY the extracted items below:
-1. Deduplicate overlapping stories across sources while keeping EVERY distinct, exam-relevant item (do NOT cap at 10).
-2. Preserve exact names, dates, places, and figures from the extracted items; never add outside facts.
-3. Format EVERY item with this exact scannable card layout:
+MERGE_FORMAT_PROMPT = """You are writing direct copy-paste current affairs posts for Indian competitive exam aspirants (SSC, Banking, Railways, State PCS, UPSC) to share on Instagram and YouTube Shorts.
+Using ONLY the extracted items below (never add outside facts, dates, or numbers):
+1. Deduplicate overlapping stories and include ALL distinct, exam-relevant items (do NOT cap at 10).
+2. Write in very simple, clear English—easy for any aspirant to understand in 5 seconds.
+3. Do NOT use labels like "Core:", "Key facts:", "Exam angle:", or "Source:".
+4. Format EVERY item cleanly like this:
 
-NN | [Category] Short Punchy Headline
-Core: One crisp sentence stating the exact takeaway.
-Key facts: Verified names, dates, places, figures, committees, or acts (omit line if none).
-Exam angle: 3-6 words on what to revise.
-Source: <exact source name(s)>
+1. <Short, Clear Headline>
+<1-2 simple sentences explaining what happened, with exact key numbers/dates/places.>
+#<Category> #CurrentAffairs
 
-4. End with a short "Sources Used" section listing the exact URLs.
+5. Leave one blank line between items so each post is easy to copy individually.
+6. Put all source URLs only once at the very end under "Sources:".
 """
 
 
@@ -213,11 +211,10 @@ def build_digest(client: genai.Client, sources: list[dict], today: str) -> str:
             extracted_blocks.append(f"### {s['name']}{part_label}\n{extracted}")
 
     merged_input = "\n\n".join(extracted_blocks)
-    # Guard input size for the final merge pass while keeping high item density.
     if len(merged_input) > 120000:
         merged_input = "\n\n".join(slice_text_cleanly(merged_input, 120000)[:1])
 
-    formatted_cards = call_gemini_with_retry(
+    formatted_posts = call_gemini_with_retry(
         client,
         [
             MERGE_FORMAT_PROMPT,
@@ -227,8 +224,8 @@ def build_digest(client: genai.Client, sources: list[dict], today: str) -> str:
 
     return (
         f"📅 Daily Current Affairs — {today}\n\n"
-        f"{formatted_cards}\n\n"
-        f"Sources Used:\n" + "\n".join(source_lines)
+        f"{formatted_posts}\n\n"
+        f"Sources:\n" + "\n".join(source_lines)
     )
 
 
@@ -264,12 +261,10 @@ def split_blocks(text: str, limit: int = TELEGRAM_CHUNK_LIMIT) -> list[str]:
 def send_telegram(token: str, chat_id: str, text: str) -> None:
     endpoint = f"https://api.telegram.org/bot{token}/sendMessage"
     parts = split_blocks(text, limit=TELEGRAM_CHUNK_LIMIT)
-    total = len(parts)
     for idx, part in enumerate(parts, 1):
-        payload_text = f"({idx}/{total})\n{part}" if total > 1 else part
         payload = json.dumps({
             "chat_id": chat_id,
-            "text": payload_text[:4096],
+            "text": part[:4096],
             "disable_web_page_preview": True,
         }).encode("utf-8")
         req = urllib.request.Request(
@@ -279,7 +274,7 @@ def send_telegram(token: str, chat_id: str, text: str) -> None:
             method="POST",
         )
         urllib.request.urlopen(req, timeout=25).read()
-        if idx < total:
+        if idx < len(parts):
             time.sleep(0.5)
 
 
