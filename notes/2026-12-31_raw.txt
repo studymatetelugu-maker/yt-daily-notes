@@ -1,64 +1,85 @@
 ### AffairsCloud
-- Title: MoC&I Notifies Semicon SEZ Proposed by Lam Research Subsidiary in Karnataka
+- Title: Ministry of Commerce and Industry Notifies Semicon SEZ Proposed by Lam Research Subsidiary in Karnataka
   Category: Economy
-  Facts: In December 2026, the Ministry of Commerce and Industry notified a Special Economic Zone proposed by Silfex India Mfg Pvt. Limited in Doddaballapura taluk of Bengaluru rural district, Karnataka, with a proposed investment of Rs 5,843.31 crore.
+  Facts: In December 2026, the Ministry of Commerce and Industry notified Silfex India Mfg Pvt. Limited to set up a semiconductor SEZ in Doddaballapura taluk of Bengaluru rural district, Karnataka, with a proposed investment of Rs 5,843.31 crore.
 
-- Title: MoL&E Retains EPF Administrative Charges at 0.50% of Wages Under EPF Scheme, 2026
+- Title: Ministry of Labour and Employment Retains EPF Administrative Charges at 0.50% of Wages
   Category: Economy
-  Facts: In December 2026, the Ministry of Labour & Employment fixed the administrative charges payable by employers under the Employees’ Provident Funds Scheme, 2026, at 0.50% of wages, retrospectively effective from June 29, 2026.
+  Facts: In December 2026, the Ministry of Labour and Employment issued a notification fixing EPF administrative charges at the existing rate of 0.50% retrospectively effective from June 29, 2026.
 
 - Title: Central Government Forms 10-Member Committee to Examine Farmer-Retail Price Gap
   Category: National
-  Facts: In December 2026, the Ministry of Agriculture and Farmers Welfare formed a 10-member committee headed by an Additional Secretary, MoA&FW, to examine the price gap between farmers and consumers for major agricultural commodities.
+  Facts: In December 2026, the Ministry of Agriculture and Farmers Welfare formed a committee headed by an Additional Secretary to examine the price gap between farmers and consumers for major agricultural commodities like TOP within a specified timeframe.
 
 - Title: Lok Sabha Speaker Om Birla Releases Commemorative Stamp in Memory of K. R. Malkani
   Category: National
   Facts: In December 2026, Lok Sabha Speaker Om Birla released a commemorative postage stamp in memory of Kewalram Ratanmal Malkani at Parliament House in New Delhi.
 
-- Title: Ministry of Railways & NITI Aayog Sign SoI to Promote Railway Heritage as a Driver of Economic Growth
-  Category: Economy
-  Facts: In December 2026, the Ministry of Railways and NITI Aayog signed a Joint Statement of Intent to establish a comprehensive framework for leveraging railway heritage as a driver of economic growth.
+- Title: Ministry of Railways and NITI Aayog Sign SoI to Promote Railway Heritage
+  Category: National
+  Facts: In December 2026, the Ministry of Railways and NITI Aayog signed a Joint Statement of Intent to establish a framework leveraging railway heritage as a driver of economic growth.
 
-- Title: NTH Inaugurates Paint Testing Laboratory in Jaipur to Support MSMEs
-  Category: Science & Tech
-  Facts: On 29 December 2026, the National Test House inaugurated a paint testing laboratory in Jaipur, Rajasthan, virtually inaugurated by Union Minister Pralhad Joshi.
+- Title: National Test House Inaugurates Paint Testing Laboratory in Jaipur
+  Category: National
+  Facts: On 29 December 2026, a paint testing laboratory of the National Test House was virtually inaugurated in Jaipur, Rajasthan, by Union Minister Pralhad Joshi.
 
-- Title: RBI Mandates Forex Charges Disclosure by January 15, 2027; Flags AI Risks and Consolidates DBCA Framework
+- Title: RBI Mandates Forex Charges Disclosure and Consolidates DBCA Framework
   Category: Banking
-  Facts: In December 2026, the Reserve Bank of India mandated Authorised Persons to disclose Foreign Exchange transaction charges on their websites by January 15, 2027.
+  Facts: In December 2026, the Reserve Bank of India mandated authorised persons to disclose foreign exchange transaction charges on their websites by January 15, 2027, and consolidated its Digital Banking Channels Authorisation framework.
 
 - Title: IRDAI Grants General Insurance Licence to Jio Allianz and Corporate Agency Licence to Stashfin
   Category: Banking
   Facts: In December 2026, the Insurance Regulatory and Development Authority of India granted a Certificate of Registration to Jio Allianz General Insurance Limited and a corporate agency licence to Stashfin.
 
-- Title: NSE International Exchange, Singapore’s IIX Sign MoU to Mobilise Global Capital for Gender Equality
+- Title: NSE International Exchange and Singapore’s IIX Sign MoU for Gender Equality Capital
   Category: Economy
-  Facts: In December 2026, NSE International Exchange signed a Memorandum of Understanding with Singapore-based Impact Investment Exchange to raise global capital towards investments focused on gender equality, climate resilience, and inclusive growth.
+  Facts: In December 2026, NSE International Exchange signed an MoU with Singapore-based Impact Investment Exchange to raise global capital towards gender equality, climate resilience, and inclusive growth.
 
-- Title: Equitas SFB Raises USD 80 Million, Including USD 50 Million from IFC
+- Title: Equitas Small Finance Bank Raises USD 80 Million with IFC and Other Financing
   Category: Banking
-  Facts: In December 2026, Equitas Small Finance Bank Limited raised USD 80 million through a USD 50 million loan from the International Finance Corporation and an additional USD 30 million rupee-denominated financing.
+  Facts: In December 2026, Equitas Small Finance Bank raised USD 80 million, which included a USD 50 million loan from the International Finance Corporation under the RBI's OFCB framework and USD 30 million in rupee-denominated financing.
 
-- Title: Student-Backed Chemistry Professor Radomir Saicic Elected as 6th President of Serbia
+- Title: Radomir Saicic Elected as 6th President of Serbia
   Category: International
-  Facts: In December 2026, organic chemistry professor Radomir Saicic was elected as the 6th President of Serbia, securing 87.13% of valid votes for a 5-year term (2027–2032).
+  Facts: In December 2026, organic chemistry professor Radomir Saicic was elected as the 6th President of Serbia for a 5-year term (2027–2032) securing 87.13% of valid votes.
 
 - Title: ACC Approves Appointment of Sunil Kumar Singh as Chairman of CBDT
   Category: Appointments
-  Facts: In December 2026, the Appointments Committee of the Cabinet approved the appointment of Sunil Kumar Singh as the Chairman of the Central Board of Direct Taxes.
+  Facts: In December 2026, the Appointments Committee of the Cabinet approved the appointment of 1991-batch IRS officer Sunil Kumar Singh as the Chairman of the Central Board of Direct Taxes.
 
-- Title: MDL Launches ‘Parakram’ and ‘Prashast’, First Two Fast Patrol Vessels for ICG in Mumbai
+- Title: MDL Launches First Two Fast Patrol Vessels 'Parakram' and 'Prashast' for ICG in Mumbai
   Category: Defence
-  Facts: In December 2026, Mazagon Dock Shipbuilders Limited launched 'Parakram' and 'Prashast', the first two of 14 Fast Patrol Vessels constructed for the Indian Coast Guard, at its shipyard in Mumbai, Maharashtra.
+  Facts: In December 2026, Mazagon Dock Shipbuilders Limited launched 'Parakram' and 'Prashast', the first two of 14 Fast Patrol Vessels built for the Indian Coast Guard, at its shipyard in Mumbai, Maharashtra.
 
 - Title: DRDO Successfully Flight-Tests Advanced Pinaka Long Range Guided Rocket in Odisha
   Category: Defence
-  Facts: On 29 December 2026, the Defence Research and Development Organisation successfully flight-tested an advanced variant of the Pinaka Long Range Guided Rocket from the Integrated Test Range in Chandipur, Odisha.
+  Facts: On 29 December 2026, the Defence Research and Development Organisation successfully flight-tested an advanced variant of the Pinaka Long Range Guided Rocket from the Integrated Test Range in Chandipur, Odisha, meeting a range exceeding 75 kilometres.
 
-- Title: ISRO’s Gaganyaan-1 Orbital Module Successfully Completes Environmental Tests Ahead of 2027 Launch
+- Title: ISRO’s Gaganyaan-1 Orbital Module Completes Environmental Tests
   Category: Science & Tech
-  Facts: In December 2026, the Indian Space Research Organisation successfully completed environmental tests of the integrated Orbital Module for the Gaganyaan-1 uncrewed mission at the U R Rao Satellite Centre in Bengaluru, Karnataka.
+  Facts: In December 2026, the Indian Space Research Organisation completed environmental tests on the integrated Orbital Module for the Gaganyaan-1 uncrewed mission at the U R Rao Satellite Centre in Bengaluru, Karnataka.
 
-- Title: Assam Becomes 2nd State After Gujarat to Launch GHG Emission Inventory Database and Dashboard
+- Title: Assam Becomes 2nd State to Launch GHG Emission Inventory Database and Dashboard
   Category: Environment
-  Facts: In December 2026, Assam became the second state in India after Gujarat to launch a district-wise Greenhouse Gas Emission Inventory Database and Dashboard.
+  Facts: In December 2026, Assam became the second state after Gujarat to launch a district-wise Greenhouse Gas Emission Inventory Database and Dashboard to support district-level climate planning.
+
+### NEXT IAS
+- Title: Ex-SC judge S.C. Sharma to head delimitation panel
+- Category: Polity
+- Facts: Former Supreme Court judge S.C. Sharma will head the newly formed Delimitation Commission, which includes CEC Gyanesh Kumar as a member.
+
+- Title: 71 lakh farmers will get Rythu Bharosa aid on Feb. 8: Revanth
+- Category: National
+- Facts: Revanth announced that 71 lakh farmers will receive Rythu Bharosa financial aid on February 8.
+
+- Title: Atal Pension Yojana Crosses Historic Milestone with Gross Enrolments Surpassing 10 Crore
+- Category: Economy
+- Facts: Atal Pension Yojana crossed a historic milestone with gross enrolments surpassing 10 crore.
+
+- Title: Prime Minister congratulates Pranav V on winning the FIDE World Rapid Championship
+- Category: Sports
+- Facts: The Prime Minister congratulated Pranav V for winning the FIDE World Rapid Championship.
+
+- Title: Tobacco Board (Amendment) Bill, 2026 introduced in Lok Sabha
+- Category: Polity
+- Facts: The Tobacco Board (Amendment) Bill, 2026 was introduced in the Lok Sabha.
