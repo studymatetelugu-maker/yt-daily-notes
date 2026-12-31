@@ -621,7 +621,7 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
 
 
 def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide: int = 5) -> None:
-    """Instagram/image-friendly 4:5 slide PDF (5 cards/slide) with high-contrast Q & A."""
+    """Instagram/image-friendly 4:5 slide PDF (5 cards/slide) filling vertical space with large Telugu fonts."""
     body_text = renumber_qa_digest(digest.split("\n\nSources:\n", maxsplit=1)[0])
     items = parse_qa_items(body_text)
     font_family = detect_telugu_font_family()
@@ -684,7 +684,7 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     width: 285mm;
     height: 356.25mm;
     box-sizing: border-box;
-    padding: 10mm 11mm 9mm 11mm;
+    padding: 9mm 9mm 8mm 9mm;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -697,27 +697,27 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
   .slide-header {{
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding-bottom: 8px;
-    border-bottom: 3px solid #93C5FD;
+    gap: 14px;
+    padding-bottom: 10px;
+    border-bottom: 3.5px solid #93C5FD;
   }}
   .logo-img {{
-    width: 62px;
-    height: 62px;
+    width: 76px;
+    height: 76px;
     object-fit: cover;
     border-radius: 50%;
-    border: 2px solid #93C5FD;
+    border: 2.5px solid #93C5FD;
     background: #FFFFFF;
     flex-shrink: 0;
   }}
   .logo-badge {{
-    width: 62px;
-    height: 62px;
+    width: 76px;
+    height: 76px;
     border-radius: 50%;
     background: {Q_COLOR};
     color: #FFFFFF;
     font-family: sans-serif;
-    font-size: 18pt;
+    font-size: 22pt;
     font-weight: 700;
     display: flex;
     align-items: center;
@@ -727,11 +727,11 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
   .title-banner {{
     flex: 1;
     background: #EFF6FF;
-    border: 1.5px solid #93C5FD;
-    border-radius: 10px;
-    padding: 10px 14px;
+    border: 2px solid #93C5FD;
+    border-radius: 12px;
+    padding: 14px 18px;
     color: {Q_COLOR};
-    font-size: 17pt;
+    font-size: 21pt;
     font-weight: 700;
     line-height: 1.25;
     text-align: center;
@@ -741,15 +741,19 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     flex: 1;
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    gap: 9px;
-    padding: 8px 0;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 0 8px 0;
   }}
   .card {{
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
     background: #FFFFFF;
-    border: 1.5px solid #CBD5E1;
-    border-left: 7px solid {Q_COLOR};
-    border-radius: 9px;
+    border: 2px solid #CBD5E1;
+    border-left: 9px solid {Q_COLOR};
+    border-radius: 12px;
     overflow: hidden;
     break-inside: avoid;
   }}
@@ -757,48 +761,51 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 10px;
+    gap: 12px;
     background: #EFF6FF;
-    padding: 8px 13px;
-    border-bottom: 1px solid #DBEAFE;
+    padding: 12px 16px;
+    border-bottom: 1.5px solid #DBEAFE;
   }}
   .q {{
-    font-size: 14.4pt;
+    font-size: 19.5pt;
     font-weight: 700;
     color: {Q_COLOR};
     line-height: 1.38;
     flex: 1;
   }}
   .tag {{
-    font-size: 10.2pt;
-    font-weight: 600;
+    font-size: 12.5pt;
+    font-weight: 700;
     color: #1E3A8A;
     background: #DBEAFE;
-    padding: 3px 9px;
+    padding: 4px 12px;
     border-radius: 999px;
     white-space: nowrap;
   }}
   .a-row {{
-    padding: 9px 13px;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    padding: 13px 16px;
     background: #F8FAFC;
-    line-height: 1.45;
+    line-height: 1.48;
   }}
   .a-prefix {{
-    font-size: 13.8pt;
+    font-size: 18.2pt;
     font-weight: 700;
     color: {Q_COLOR};
-    margin-right: 4px;
+    margin-right: 6px;
   }}
   .a-text {{
-    font-size: 13.6pt;
-    font-weight: 500;
+    font-size: 17.8pt;
+    font-weight: 600;
     color: {A_COLOR};
   }}
   .slide-footer {{
     text-align: right;
     font-family: sans-serif;
-    font-size: 11pt;
-    font-weight: 600;
+    font-size: 12.5pt;
+    font-weight: 700;
     color: #64748B;
     padding-top: 2px;
   }}
@@ -812,7 +819,6 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
     weasyprint.HTML(string=html_doc).write_pdf(str(out_pdf))
     print(f"[DEBUG] Slides PDF written: {out_pdf} ({out_pdf.stat().st_size} bytes)", flush=True)
-
 
 def main() -> None:
     for var in ("GEMINI_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
