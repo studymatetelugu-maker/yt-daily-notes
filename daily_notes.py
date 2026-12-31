@@ -27,7 +27,8 @@ MAX_CHARS_PER_SOURCE = 28000
 MAX_OUTPUT_TOKENS = 16384
 TELEGRAM_CHUNK_LIMIT = 3800
 
-Q_COLOR = "#1D4ED8"  # Bold blue for header and Q
+Q_COLOR = "#1D4ED8"  # Bold blue for title and Q
+BRAND_COLOR = "#0F172A"  # Deep slate/navy for brand highlight
 A_COLOR = "#111827"  # Dark slate/black for A
 
 CATEGORY_TAG_MAP = {
@@ -419,10 +420,6 @@ def detect_telugu_font_family() -> str:
     return families[0] if families else "Lohit Telugu"
 
 
-def css_escape_string(value: str) -> str:
-    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\A ")
-
-
 def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
     body_text = renumber_qa_digest(digest.split("\n\nSources:\n", maxsplit=1)[0])
     items = parse_qa_items(body_text)
@@ -447,10 +444,8 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
             f"</article>"
         )
 
-    brand_css = css_escape_string("Study Mate Telugu")
-    title_css = css_escape_string("Daily Current Affairs Q&A")
-    date_css = css_escape_string(f"Date: {display_date}")
-    font_css = css_escape_string(font_family)
+    esc_font = html.escape(font_family)
+    esc_date = html.escape(display_date)
 
     html_doc = f"""<!DOCTYPE html>
 <html lang="te">
@@ -459,24 +454,10 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
 <style>
   @page {{
     size: A4 portrait;
-    margin: 36mm 14mm 18mm 14mm;
-    @top-left {{
-      content: "{brand_css}\\A {title_css}\\A {date_css}";
-      white-space: pre-line;
-      text-align: center;
-      font-family: "{font_css}", "Lohit Telugu", "Noto Sans Telugu", sans-serif;
-      font-size: 11.5pt;
-      font-weight: 700;
-      color: {Q_COLOR};
-      border-bottom: 2px solid {Q_COLOR};
-      padding-bottom: 6px;
-      width: 100%;
-    }}
+    margin: 31mm 14mm 18mm 14mm;
     @top-center {{
-      content: none;
-    }}
-    @top-right {{
-      content: none;
+      content: element(pageHeader);
+      width: 100%;
     }}
     @bottom-right {{
       content: "Page " counter(page) " of " counter(pages);
@@ -486,11 +467,39 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
     }}
   }}
   body {{
-    font-family: "{html.escape(font_family)}", "Lohit Telugu", "Noto Sans Telugu", sans-serif;
+    font-family: "{esc_font}", "Lohit Telugu", "Noto Sans Telugu", sans-serif;
     color: {A_COLOR};
     background: #FFFFFF;
     margin: 0;
     line-height: 1.5;
+  }}
+  .page-header {{
+    position: running(pageHeader);
+    width: 100%;
+    text-align: center;
+    padding: 4px 0 8px 0;
+    border-bottom: 2px solid #BFDBFE;
+  }}
+  .brand-pill {{
+    display: inline-block;
+    background: {BRAND_COLOR};
+    color: #FFFFFF;
+    font-size: 10.5pt;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    padding: 2px 12px;
+    border-radius: 999px;
+    margin-bottom: 5px;
+  }}
+  .title-banner {{
+    display: block;
+    background: #EFF6FF;
+    border: 1px solid #93C5FD;
+    border-radius: 7px;
+    padding: 4px 10px;
+    color: {Q_COLOR};
+    font-size: 12.2pt;
+    font-weight: 700;
   }}
   .card {{
     background: #F8FAFC;
@@ -535,6 +544,10 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
 </style>
 </head>
 <body>
+  <div class="page-header">
+    <div class="brand-pill">Study Mate Telugu</div>
+    <div class="title-banner">Daily Current Affairs Q&amp;A - Date: {esc_date}</div>
+  </div>
   {"".join(cards_html)}
 </body>
 </html>
