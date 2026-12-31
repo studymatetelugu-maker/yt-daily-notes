@@ -27,7 +27,7 @@ MAX_CHARS_PER_SOURCE = 28000
 MAX_OUTPUT_TOKENS = 16384
 TELEGRAM_CHUNK_LIMIT = 3800
 
-Q_COLOR = "#1D4ED8"  # Blue for Q and repeating date heading
+Q_COLOR = "#1D4ED8"  # Bold blue for header and Q
 A_COLOR = "#111827"  # Dark slate/black for A
 
 CATEGORY_TAG_MAP = {
@@ -288,7 +288,7 @@ def build_digest(client: genai.Client, sources: list[dict], date_str: str) -> tu
 
     formatted_posts = renumber_qa_digest("\n\n".join(merged_outputs))
 
-    digest = f"డైలీ కరెంట్ అఫైర్స్ Q&A — {date_str}\n\n{formatted_posts}"
+    digest = f"Study Mate Telugu — Daily Current Affairs Q&A ({date_str})\n\n{formatted_posts}"
     return digest, raw_audit
 
 
@@ -383,7 +383,7 @@ def parse_qa_items(body_text: str) -> list[dict]:
 
     for raw in body_text.splitlines():
         ln = raw.strip()
-        if not ln or ln.startswith(("డైలీ కరెంట్ అఫైర్స్", "Daily Current Affairs")):
+        if not ln or ln.startswith(("Study Mate Telugu", "డైలీ కరెంట్ అఫైర్స్", "Daily Current Affairs")):
             continue
         m = q_re.match(ln)
         if m:
@@ -419,11 +419,20 @@ def detect_telugu_font_family() -> str:
     return families[0] if families else "Lohit Telugu"
 
 
+def css_escape_string(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\A ")
+
+
 def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
     body_text = renumber_qa_digest(digest.split("\n\nSources:\n", maxsplit=1)[0])
     items = parse_qa_items(body_text)
     font_family = detect_telugu_font_family()
     print(f"[DEBUG] PDF renderer: WeasyPrint (font_family={font_family}, items={len(items)})", flush=True)
+
+    try:
+        display_date = datetime.strptime(date_str, "%Y-%m-%d").strftime("%d-%m-%Y")
+    except ValueError:
+        display_date = date_str
 
     cards_html = []
     for it in items:
@@ -438,7 +447,11 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
             f"</article>"
         )
 
-    header_label = html.escape(f"డైలీ కరెంట్ అఫైర్స్ Q&A • {date_str}")
+    brand_css = css_escape_string("Study Mate Telugu")
+    title_css = css_escape_string("Daily Current Affairs Q&A")
+    date_css = css_escape_string(f"Date: {display_date}")
+    font_css = css_escape_string(font_family)
+
     html_doc = f"""<!DOCTYPE html>
 <html lang="te">
 <head>
@@ -446,16 +459,24 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
 <style>
   @page {{
     size: A4 portrait;
-    margin: 22mm 14mm 18mm 14mm;
+    margin: 36mm 14mm 18mm 14mm;
     @top-left {{
-      content: "{header_label}";
-      font-family: "{html.escape(font_family)}", "Lohit Telugu", sans-serif;
-      font-size: 13.5pt;
+      content: "{brand_css}\\A {title_css}\\A {date_css}";
+      white-space: pre-line;
+      text-align: center;
+      font-family: "{font_css}", "Lohit Telugu", "Noto Sans Telugu", sans-serif;
+      font-size: 11.5pt;
       font-weight: 700;
       color: {Q_COLOR};
       border-bottom: 2px solid {Q_COLOR};
-      padding-bottom: 5px;
+      padding-bottom: 6px;
       width: 100%;
+    }}
+    @top-center {{
+      content: none;
+    }}
+    @top-right {{
+      content: none;
     }}
     @bottom-right {{
       content: "Page " counter(page) " of " counter(pages);
@@ -583,7 +604,7 @@ def main() -> None:
             token,
             chat_id,
             pdf_path,
-            caption=f"డైలీ కరెంట్ అఫైర్స్ Q&A PDF — {target_str}",
+            caption=f"Study Mate Telugu — Daily Current Affairs Q&A PDF ({target_str})",
         )
     except Exception:
         print("[ERROR] PDF render/send failed:\n" + traceback.format_exc(), flush=True)
