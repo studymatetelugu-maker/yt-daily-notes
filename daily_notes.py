@@ -385,6 +385,17 @@ def send_telegram_document(token: str, chat_id: str, pdf_path: Path, caption: st
         raise
 
 
+def clean_display_text(text: str) -> str:
+    text = text.replace("\ufffd", "").replace("\ufffc", "").replace("\ufeff", "")
+    text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
+    text = re.sub(
+        r"[^\u0C00-\u0C7F\u0020-\u007E\u2010-\u2015\u2018-\u201F\u20B9%°–—]",
+        " ",
+        text,
+    )
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def parse_qa_items(body_text: str) -> list[dict]:
     q_re = re.compile(r"^(Q\d+)[\.:]\s*(.+)$", re.I)
     items: list[dict] = []
@@ -450,10 +461,12 @@ def get_logo_data_uri() -> str | None:
 def _build_cards_html(items: list[dict], slide_mode: bool = False) -> str:
     cards_html = []
     for it in items:
-        q_label = f"{html.escape(it['q_num'])}. " if it["q_num"] else ""
-        q_text = html.escape(it["q"])
-        a_text = html.escape(it["a"])
-        tag_html = f'<span class="tag">{html.escape(it["tag"])}</span>' if it["tag"] else ""
+        q_num = clean_display_text(it["q_num"])
+        q_label = f"{html.escape(q_num)}. " if q_num else ""
+        q_text = html.escape(clean_display_text(it["q"]))
+        a_text = html.escape(clean_display_text(it["a"]))
+        tag_clean = clean_display_text(it["tag"])
+        tag_html = f'<span class="tag">{html.escape(tag_clean)}</span>' if tag_clean else ""
         if slide_mode:
             cards_html.append(
                 f'<article class="card">'
@@ -731,7 +744,7 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     border-radius: 12px;
     padding: 14px 18px;
     color: {Q_COLOR};
-    font-size: 21pt;
+    font-size: 23pt;
     font-weight: 700;
     line-height: 1.25;
     text-align: center;
@@ -767,14 +780,14 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     border-bottom: 1.5px solid #DBEAFE;
   }}
   .q {{
-    font-size: 19.5pt;
+    font-size: 23pt;
     font-weight: 700;
     color: {Q_COLOR};
-    line-height: 1.38;
+    line-height: 1.35;
     flex: 1;
   }}
   .tag {{
-    font-size: 12.5pt;
+    font-size: 13.5pt;
     font-weight: 700;
     color: #1E3A8A;
     background: #DBEAFE;
@@ -791,13 +804,13 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     line-height: 1.48;
   }}
   .a-prefix {{
-    font-size: 18.2pt;
+    font-size: 20.5pt;
     font-weight: 700;
     color: {Q_COLOR};
     margin-right: 6px;
   }}
   .a-text {{
-    font-size: 17.8pt;
+    font-size: 20pt;
     font-weight: 600;
     color: {A_COLOR};
   }}
@@ -819,6 +832,7 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
     weasyprint.HTML(string=html_doc).write_pdf(str(out_pdf))
     print(f"[DEBUG] Slides PDF written: {out_pdf} ({out_pdf.stat().st_size} bytes)", flush=True)
+
 
 def main() -> None:
     for var in ("GEMINI_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
