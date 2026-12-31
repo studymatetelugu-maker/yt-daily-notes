@@ -487,7 +487,7 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
 <style>
   @page {{
     size: A4 portrait;
-    margin: 26mm 14mm 18mm 14mm;
+    margin: 30mm 14mm 18mm 14mm;
     @top-center {{
       content: element(pageHeader);
       width: 100%;
@@ -510,28 +510,28 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
     position: running(pageHeader);
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     width: 100%;
-    padding: 4px 0 7px 0;
+    padding: 4px 0 8px 0;
     border-bottom: 2px solid #93C5FD;
   }}
   .logo-img {{
-    width: 34px;
-    height: 34px;
-    object-fit: contain;
-    border-radius: 7px;
-    border: 1px solid #BFDBFE;
+    width: 42px;
+    height: 42px;
+    object-fit: cover;
+    border-radius: 50%;
+    border: 1.5px solid #93C5FD;
     background: #FFFFFF;
     flex-shrink: 0;
   }}
   .logo-badge {{
-    width: 34px;
-    height: 34px;
-    border-radius: 7px;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
     background: {Q_COLOR};
     color: #FFFFFF;
     font-family: sans-serif;
-    font-size: 11pt;
+    font-size: 12.5pt;
     font-weight: 700;
     display: flex;
     align-items: center;
@@ -542,11 +542,12 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
     flex: 1;
     background: #EFF6FF;
     border: 1px solid #93C5FD;
-    border-radius: 7px;
-    padding: 6px 12px;
+    border-radius: 8px;
+    padding: 8px 14px;
     color: {Q_COLOR};
-    font-size: 11.8pt;
+    font-size: 14pt;
     font-weight: 700;
+    line-height: 1.25;
     text-align: center;
     white-space: nowrap;
   }}
