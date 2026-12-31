@@ -27,7 +27,7 @@ MAX_CHARS_PER_SOURCE = 28000
 MAX_OUTPUT_TOKENS = 16384
 TELEGRAM_CHUNK_LIMIT = 3800
 
-Q_COLOR = "#1D4ED8"  # Blue for Q; change to "#B91C1C" for crimson
+Q_COLOR = "#1D4ED8"  # Blue for Q and repeating date heading
 A_COLOR = "#111827"  # Dark slate/black for A
 
 CATEGORY_TAG_MAP = {
@@ -45,22 +45,21 @@ HEADERS = {
 }
 
 SOURCE_EXTRACT_PROMPT = """Extract ALL exam-relevant current news items from this single source page.
-Do NOT cap at 10 or any fixed count. Do NOT invent outside facts, dates, or numbers.
+Do NOT cap at 10 or any fixed count. Do NOT invent outside facts, dates, percentages, or names.
 Exclude static GK, quizzes, course/pass ads, and fluff.
 
 For each distinct item, output one block:
 - Title: <short headline>
 - Category: <National | Economy | Banking | Defence | Science & Tech | Appointments | Awards | Sports | International | Polity | Environment>
-- Facts: <1 short factual sentence preserving exact verified names, dates, places, and figures from the text>
+- Facts: <1 short factual sentence preserving ONLY exact verified names, dates, places, and figures from the text>
 """
 
 MERGE_FORMAT_PROMPT = """You are writing direct copy-paste Telugu Q&A current affairs cards for AP/TS & Indian competitive exam aspirants (Groups, SSC, Banking, Railways, UPSC).
-Use ONLY the extracted items below. Never invent outside facts, dates, or numbers.
-If a number, date, or entity is not explicitly in the extracted items, omit that claim rather than guessing.
+Strictly ground EVERY word in the extracted items below. Never invent or extrapolate dates, numbers, amounts, percentages, or entities. If a figure or date is uncertain or absent, omit it.
 
 1. Deduplicate overlapping stories and include ALL distinct, exam-relevant items (do NOT cap at 10).
 2. Keep every Question short and clear in Telugu (natural exam-style phrasing).
-3. Keep every Answer minimal (1 crisp Telugu sentence with exact figures/dates/names from the source).
+3. Keep every Answer minimal (1 crisp Telugu sentence with exact verified figures/dates/names from the source).
 4. Format EVERY item using this exact structure:
 
 Q1. <తెలుగులో చిన్న ప్రశ్న?>
@@ -69,7 +68,7 @@ A. <ఖచ్చితమైన గణాంకాలు/తేదీలతో 1
 
 5. Leave one blank line between items.
 6. Do NOT add extra labels on items.
-7. Do NOT include a Sources section inside the items.
+7. Do NOT include a Sources section or source names anywhere.
 """
 
 
@@ -147,7 +146,6 @@ def find_affairscloud_url(target_dt: datetime) -> str | None:
                     return url
         except Exception as e:
             print(f"[WARN] AffairsCloud index failed ({index_url}): {e}", flush=True)
-    # Fallback to known Dec 30, 2026 URL in debug mode
     if target_dt.strftime("%Y-%m-%d") == "2026-12-30":
         return "https://affairscloud.com/current-affairs-30-december-2026/"
     return None
@@ -290,16 +288,7 @@ def build_digest(client: genai.Client, sources: list[dict], date_str: str) -> tu
 
     formatted_posts = renumber_qa_digest("\n\n".join(merged_outputs))
 
-    unique_sources = []
-    for line in source_lines:
-        if line not in unique_sources:
-            unique_sources.append(line)
-
-    digest = (
-        f"డైలీ కరెంట్ అఫైర్స్ Q&A — {date_str}\n\n"
-        f"{formatted_posts}\n\n"
-        f"Sources:\n" + "\n".join(unique_sources)
-    )
+    digest = f"డైలీ కరెంట్ అఫైర్స్ Q&A — {date_str}\n\n{formatted_posts}"
     return digest, raw_audit
 
 
@@ -430,10 +419,8 @@ def detect_telugu_font_family() -> str:
     return families[0] if families else "Lohit Telugu"
 
 
-def render_telugu_pdf(digest: str, date_str: str, source_names: list[str], out_pdf: Path) -> None:
-    parts = digest.split("\n\nSources:\n", maxsplit=1)
-    body_text = renumber_qa_digest(parts[0])
-    sources_text = parts[1].strip() if len(parts) > 1 else ""
+def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
+    body_text = renumber_qa_digest(digest.split("\n\nSources:\n", maxsplit=1)[0])
     items = parse_qa_items(body_text)
     font_family = detect_telugu_font_family()
     print(f"[DEBUG] PDF renderer: WeasyPrint (font_family={font_family}, items={len(items)})", flush=True)
@@ -451,12 +438,7 @@ def render_telugu_pdf(digest: str, date_str: str, source_names: list[str], out_p
             f"</article>"
         )
 
-    src_html = ""
-    if sources_text:
-        src_lines = [f"<li>{html.escape(l.lstrip('- ').strip())}</li>" for l in sources_text.splitlines() if l.strip()]
-        src_html = f'<section class="sources"><h3>Sources</h3><ul>{"".join(src_lines)}</ul></section>'
-
-    sources_badge = html.escape(" • ".join(source_names) if source_names else "Daily CA")
+    header_label = html.escape(f"డైలీ కరెంట్ అఫైర్స్ Q&A • {date_str}")
     html_doc = f"""<!DOCTYPE html>
 <html lang="te">
 <head>
@@ -464,12 +446,16 @@ def render_telugu_pdf(digest: str, date_str: str, source_names: list[str], out_p
 <style>
   @page {{
     size: A4 portrait;
-    margin: 16mm 14mm 18mm 14mm;
+    margin: 22mm 14mm 18mm 14mm;
     @top-left {{
-      content: "డైలీ కరెంట్ అఫైర్స్ Q&A • {html.escape(date_str)}";
+      content: "{header_label}";
       font-family: "{html.escape(font_family)}", "Lohit Telugu", sans-serif;
-      font-size: 8.5pt;
-      color: #475569;
+      font-size: 13.5pt;
+      font-weight: 700;
+      color: {Q_COLOR};
+      border-bottom: 2px solid {Q_COLOR};
+      padding-bottom: 5px;
+      width: 100%;
     }}
     @bottom-right {{
       content: "Page " counter(page) " of " counter(pages);
@@ -484,24 +470,6 @@ def render_telugu_pdf(digest: str, date_str: str, source_names: list[str], out_p
     background: #FFFFFF;
     margin: 0;
     line-height: 1.5;
-  }}
-  .banner {{
-    border-bottom: 2.5px solid {Q_COLOR};
-    padding-bottom: 8px;
-    margin-bottom: 14px;
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-  }}
-  .banner h1 {{
-    margin: 0;
-    font-size: 16pt;
-    color: {Q_COLOR};
-    font-weight: 700;
-  }}
-  .meta {{
-    font-size: 9pt;
-    color: #475569;
   }}
   .card {{
     background: #F8FAFC;
@@ -543,32 +511,10 @@ def render_telugu_pdf(digest: str, date_str: str, source_names: list[str], out_p
     color: #0F172A;
     margin-right: 3px;
   }}
-  .sources {{
-    margin-top: 14px;
-    padding-top: 10px;
-    border-top: 1px solid #CBD5E1;
-    font-size: 8.5pt;
-    color: #475569;
-    break-inside: avoid;
-  }}
-  .sources h3 {{
-    margin: 0 0 4px 0;
-    font-size: 9.5pt;
-    color: #0F172A;
-  }}
-  .sources ul {{
-    margin: 0;
-    padding-left: 16px;
-  }}
 </style>
 </head>
 <body>
-  <header class="banner">
-    <h1>డైలీ కరెంట్ అఫైర్స్ Q&amp;A</h1>
-    <div class="meta">{html.escape(date_str)} &nbsp;|&nbsp; {sources_badge} &nbsp;|&nbsp; {len(items)} Qs</div>
-  </header>
   {"".join(cards_html)}
-  {src_html}
 </body>
 </html>
 """
@@ -632,12 +578,7 @@ def main() -> None:
 
     pdf_path = (DEBUG_PDF_DIR if debug_pdf else NOTES_DIR) / f"{target_str}_Telugu_QA.pdf"
     try:
-        render_telugu_pdf(
-            digest=digest,
-            date_str=target_str,
-            source_names=[s["name"] for s in sources],
-            out_pdf=pdf_path,
-        )
+        render_telugu_pdf(digest=digest, date_str=target_str, out_pdf=pdf_path)
         send_telegram_document(
             token,
             chat_id,
