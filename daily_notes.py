@@ -447,23 +447,7 @@ def get_logo_data_uri() -> str | None:
     return None
 
 
-def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
-    body_text = renumber_qa_digest(digest.split("\n\nSources:\n", maxsplit=1)[0])
-    items = parse_qa_items(body_text)
-    font_family = detect_telugu_font_family()
-    print(f"[DEBUG] PDF renderer: WeasyPrint (font_family={font_family}, items={len(items)})", flush=True)
-
-    try:
-        display_date = datetime.strptime(date_str, "%Y-%m-%d").strftime("%d-%m-%Y")
-    except ValueError:
-        display_date = date_str
-
-    logo_uri = get_logo_data_uri()
-    if logo_uri:
-        logo_html = f'<img class="logo-img" src="{logo_uri}" alt="Study Mate Telugu Logo" />'
-    else:
-        logo_html = '<div class="logo-badge">SM</div>'
-
+def _build_cards_html(items: list[dict]) -> str:
     cards_html = []
     for it in items:
         q_label = f"{html.escape(it['q_num'])}. " if it["q_num"] else ""
@@ -476,7 +460,28 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
             f'<div class="a"><span class="a-prefix">A.</span> {a_text}</div>'
             f"</article>"
         )
+    return "".join(cards_html)
 
+
+def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
+    """Telegram-friendly A4 PDF (kept unchanged)."""
+    body_text = renumber_qa_digest(digest.split("\n\nSources:\n", maxsplit=1)[0])
+    items = parse_qa_items(body_text)
+    font_family = detect_telugu_font_family()
+    print(f"[DEBUG] Telegram PDF renderer: WeasyPrint (font_family={font_family}, items={len(items)})", flush=True)
+
+    try:
+        display_date = datetime.strptime(date_str, "%Y-%m-%d").strftime("%d-%m-%Y")
+    except ValueError:
+        display_date = date_str
+
+    logo_uri = get_logo_data_uri()
+    if logo_uri:
+        logo_html = f'<img class="logo-img" src="{logo_uri}" alt="Study Mate Telugu Logo" />'
+    else:
+        logo_html = '<div class="logo-badge">SM</div>'
+
+    cards_html = _build_cards_html(items)
     esc_font = html.escape(font_family)
     esc_date = html.escape(display_date)
 
@@ -598,13 +603,197 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
     {logo_html}
     <div class="title-banner">Daily Current Affairs Q&amp;A - Date: {esc_date}</div>
   </div>
-  {"".join(cards_html)}
+  {cards_html}
 </body>
 </html>
 """
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
     weasyprint.HTML(string=html_doc).write_pdf(str(out_pdf))
-    print(f"[DEBUG] PDF written: {out_pdf} ({out_pdf.stat().st_size} bytes)", flush=True)
+    print(f"[DEBUG] Telegram PDF written: {out_pdf} ({out_pdf.stat().st_size} bytes)", flush=True)
+
+
+def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide: int = 3) -> None:
+    """Instagram/image-friendly 4:5 slide PDF with fewer cards and large Telugu fonts."""
+    body_text = renumber_qa_digest(digest.split("\n\nSources:\n", maxsplit=1)[0])
+    items = parse_qa_items(body_text)
+    font_family = detect_telugu_font_family()
+    cards_per_slide = max(1, cards_per_slide)
+    slides = [items[i:i + cards_per_slide] for i in range(0, len(items), cards_per_slide)] or [[]]
+    print(
+        f"[DEBUG] Slides PDF renderer: WeasyPrint (font_family={font_family}, "
+        f"items={len(items)}, slides={len(slides)}, per_slide={cards_per_slide})",
+        flush=True,
+    )
+
+    try:
+        display_date = datetime.strptime(date_str, "%Y-%m-%d").strftime("%d-%m-%Y")
+    except ValueError:
+        display_date = date_str
+
+    logo_uri = get_logo_data_uri()
+    if logo_uri:
+        logo_html = f'<img class="logo-img" src="{logo_uri}" alt="Study Mate Telugu Logo" />'
+    else:
+        logo_html = '<div class="logo-badge">SM</div>'
+
+    esc_font = html.escape(font_family)
+    esc_date = html.escape(display_date)
+
+    slide_sections = []
+    total_slides = len(slides)
+    for idx, slide_items in enumerate(slides, 1):
+        cards_html = _build_cards_html(slide_items)
+        break_cls = " slide-break" if idx < total_slides else ""
+        slide_sections.append(
+            f'<section class="slide{break_cls}">'
+            f'<header class="slide-header">'
+            f"{logo_html}"
+            f'<div class="title-banner">Daily Current Affairs Q&amp;A - Date: {esc_date}</div>'
+            f"</header>"
+            f'<div class="cards-wrap">{cards_html}</div>'
+            f'<footer class="slide-footer">{idx} / {total_slides}</footer>'
+            f"</section>"
+        )
+
+    # 4:5 aspect ratio matching 1080x1350 Instagram carousel
+    html_doc = f"""<!DOCTYPE html>
+<html lang="te">
+<head>
+<meta charset="utf-8" />
+<style>
+  @page {{
+    size: 285mm 356.25mm;
+    margin: 0;
+  }}
+  body {{
+    font-family: "{esc_font}", "Lohit Telugu", "Noto Sans Telugu", sans-serif;
+    color: {A_COLOR};
+    background: #FFFFFF;
+    margin: 0;
+    padding: 0;
+  }}
+  .slide {{
+    width: 285mm;
+    height: 356.25mm;
+    box-sizing: border-box;
+    padding: 14mm 14mm 12mm 14mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: #FFFFFF;
+  }}
+  .slide-break {{
+    break-after: page;
+    page-break-after: always;
+  }}
+  .slide-header {{
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding-bottom: 10px;
+    border-bottom: 3px solid #93C5FD;
+  }}
+  .logo-img {{
+    width: 68px;
+    height: 68px;
+    object-fit: cover;
+    border-radius: 50%;
+    border: 2px solid #93C5FD;
+    background: #FFFFFF;
+    flex-shrink: 0;
+  }}
+  .logo-badge {{
+    width: 68px;
+    height: 68px;
+    border-radius: 50%;
+    background: {Q_COLOR};
+    color: #FFFFFF;
+    font-family: sans-serif;
+    font-size: 20pt;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }}
+  .title-banner {{
+    flex: 1;
+    background: #EFF6FF;
+    border: 1.5px solid #93C5FD;
+    border-radius: 10px;
+    padding: 12px 16px;
+    color: {Q_COLOR};
+    font-size: 18pt;
+    font-weight: 700;
+    line-height: 1.25;
+    text-align: center;
+    white-space: nowrap;
+  }}
+  .cards-wrap {{
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 16px;
+    padding: 12px 0;
+  }}
+  .card {{
+    background: #F8FAFC;
+    border: 1.5px solid #CBD5E1;
+    border-left: 7px solid {Q_COLOR};
+    border-radius: 10px;
+    padding: 18px 20px;
+    break-inside: avoid;
+  }}
+  .card-top {{
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 14px;
+    margin-bottom: 10px;
+  }}
+  .q {{
+    font-size: 17.5pt;
+    font-weight: 700;
+    color: {Q_COLOR};
+    line-height: 1.45;
+    flex: 1;
+  }}
+  .tag {{
+    font-size: 11.5pt;
+    color: #334155;
+    background: #E2E8F0;
+    padding: 4px 12px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }}
+  .a {{
+    font-size: 15.5pt;
+    color: {A_COLOR};
+    line-height: 1.5;
+  }}
+  .a-prefix {{
+    font-weight: 700;
+    color: #0F172A;
+    margin-right: 4px;
+  }}
+  .slide-footer {{
+    text-align: right;
+    font-family: sans-serif;
+    font-size: 11.5pt;
+    color: #64748B;
+    padding-top: 4px;
+  }}
+</style>
+</head>
+<body>
+  {"".join(slide_sections)}
+</body>
+</html>
+"""
+    out_pdf.parent.mkdir(parents=True, exist_ok=True)
+    weasyprint.HTML(string=html_doc).write_pdf(str(out_pdf))
+    print(f"[DEBUG] Slides PDF written: {out_pdf} ({out_pdf.stat().st_size} bytes)", flush=True)
 
 
 def main() -> None:
@@ -617,6 +806,7 @@ def main() -> None:
     force_run = env_flag("FORCE_RUN", default=True)
     debug_pdf = env_flag("DEBUG_PDF", default=True)
     debug_skip_text = env_flag("DEBUG_SKIP_TEXT", default=False)
+    cards_per_slide = int(os.environ.get("CARDS_PER_SLIDE", "3").strip() or "3")
 
     print(f"[DEBUG] Target date={target_str}, force_run={force_run}, debug_pdf={debug_pdf}", flush=True)
     seen = load_seen()
@@ -660,14 +850,30 @@ def main() -> None:
     if not debug_skip_text:
         send_telegram(token, chat_id, digest)
 
-    pdf_path = (DEBUG_PDF_DIR if debug_pdf else NOTES_DIR) / f"{target_str}_Telugu_QA.pdf"
+    out_dir = DEBUG_PDF_DIR if debug_pdf else NOTES_DIR
+    telegram_pdf = out_dir / f"{target_str}_Telugu_QA.pdf"
+    slides_pdf = out_dir / f"{target_str}_Telugu_QA_Slides.pdf"
+
     try:
-        render_telugu_pdf(digest=digest, date_str=target_str, out_pdf=pdf_path)
+        render_telugu_pdf(digest=digest, date_str=target_str, out_pdf=telegram_pdf)
         send_telegram_document(
             token,
             chat_id,
-            pdf_path,
+            telegram_pdf,
             caption=f"Study Mate Telugu — Daily Current Affairs Q&A PDF ({target_str})",
+        )
+
+        render_slides_pdf(
+            digest=digest,
+            date_str=target_str,
+            out_pdf=slides_pdf,
+            cards_per_slide=cards_per_slide,
+        )
+        send_telegram_document(
+            token,
+            chat_id,
+            slides_pdf,
+            caption=f"Study Mate Telugu — Instagram Slide PDF ({target_str}, {cards_per_slide} Qs/slide)",
         )
     except Exception:
         print("[ERROR] PDF render/send failed:\n" + traceback.format_exc(), flush=True)
@@ -683,8 +889,8 @@ def main() -> None:
         save_seen(seen)
 
     print(
-        f"[INFO] Completed {target_str}: text + PDF ({pdf_path.name}) from "
-        f"{len(sources)} source(s): {', '.join(s['name'] for s in sources)}",
+        f"[INFO] Completed {target_str}: text + 2 PDFs ({telegram_pdf.name}, {slides_pdf.name}) "
+        f"from {len(sources)} source(s): {', '.join(s['name'] for s in sources)}",
         flush=True,
     )
 
