@@ -1,9 +1,6 @@
-name: Daily Current Affairs
+name: Daily Current Affairs (Debug PDF - Dec 30)
 
 on:
-  schedule:
-    - cron: "30 3 * * *"    # 03:30 UTC = 9:00 AM IST
-    - cron: "30 12 * * *"   # 12:30 UTC = 6:00 PM IST
   workflow_dispatch:
 
 permissions:
@@ -22,38 +19,36 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Telugu fonts & headless Pango
+      - name: Install Telugu fonts & WeasyPrint system deps
         run: |
           set -e
           sudo apt-get update -qq
-          sudo apt-get install -y -qq pango1.0-tools fontconfig xvfb unzip curl fonts-lohit-telu || true
-          mkdir -p ~/.local/share/fonts/noto-telugu
-          if ! fc-list :lang=te | grep -qi "telugu"; then
-            curl -fsSL -L -o /tmp/noto-telugu.zip \
-              "https://github.com/notofonts/telugu/releases/download/NotoSansTelugu-v2.005/NotoSansTelugu-v2.005.zip"
-            unzip -qo /tmp/noto-telugu.zip -d /tmp/noto-telugu-src
-            find /tmp/noto-telugu-src -type f \( -name "*.ttf" -o -name "*.otf" \) -exec cp {} ~/.local/share/fonts/noto-telugu/ \;
-          fi
-          fc-cache -f ~/.local/share/fonts
+          sudo apt-get install -y -qq \
+            fontconfig fonts-lohit-telu \
+            libpango-1.0-0 libharfbuzz0b libpangoft2-1.0-0 \
+            libcairo2 libgdk-pixbuf-2.0-0 libffi-dev shared-mime-info
+          fc-cache -f
           fc-list :lang=te file family
           fc-list :lang=te | grep -qi "telugu"
 
       - name: Install Python dependencies
-        run: pip install --no-cache-dir google-genai pillow
+        run: pip install --no-cache-dir google-genai weasyprint
 
-      - name: Run daily notes script
+      - name: Run daily notes script (DEBUG PDF - 2026-12-30)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TARGET_DATE: "2026-12-30"
+          FORCE_RUN: "true"
+          DEBUG_PDF: "true"
+          DEBUG_SKIP_TEXT: "false"
         run: python daily_notes.py
 
-      - name: Commit updated notes and state
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add seen_articles.json notes/
-          if ! git diff --staged --quiet; then
-            git commit -m "chore: update daily current affairs"
-            git push
-          fi
+      - name: Upload debug Telugu PDF artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-telugu-notes-pdf-2026-12-30
+          path: debug_pdf/*.pdf
+          if-no-files-found: ignore
