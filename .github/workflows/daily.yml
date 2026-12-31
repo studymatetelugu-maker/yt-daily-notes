@@ -2,10 +2,9 @@ name: Daily Current Affairs
 
 on:
   schedule:
-    - cron: "17 4 * * *"    # 9:47 AM IST
-    - cron: "13 12 * * *"   # 5:43 PM IST
+    - cron: "0 4 * * *"     # 04:00 UTC = 9:30 AM IST
+    - cron: "30 12 * * *"   # 12:30 UTC = 6:00 PM IST
   workflow_dispatch:
-
 
 permissions:
   contents: write
@@ -38,13 +37,12 @@ jobs:
       - name: Install Python dependencies
         run: pip install --no-cache-dir google-genai weasyprint
 
-      - name: Run daily notes script (DEBUG - allow duplicates)
+      - name: Run daily notes script
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CARDS_PER_SLIDE: "5"
-          FORCE_RUN: "true"
         run: python daily_notes.py
 
       - name: Commit updated notes and state
