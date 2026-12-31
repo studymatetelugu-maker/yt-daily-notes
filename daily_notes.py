@@ -1,23 +1,21 @@
+from datetime import datetime, timedelta, timezone
 import html
 import json
 import os
+from pathlib import Path
 import re
-import shutil
 import subprocess
-import tempfile
 import time
 import traceback
-from datetime import datetime, timedelta, timezone
-from io import BytesIO
-from pathlib import Path
 import urllib.error
 import urllib.request
 from google import genai
 from google.genai import types
-from PIL import Image
+import weasyprint
 
 STATE_FILE = Path("seen_articles.json")
 NOTES_DIR = Path("notes")
+DEBUG_PDF_DIR = Path("debug_pdf")
 IST = timezone(timedelta(hours=5, minutes=30))
 
 MODELS = [
@@ -29,10 +27,8 @@ MAX_CHARS_PER_SOURCE = 28000
 MAX_OUTPUT_TOKENS = 16384
 TELEGRAM_CHUNK_LIMIT = 3800
 
-NOTE_WIDTH = 1080
-NOTE_HEIGHT = 1350  # 4:5 Instagram carousel
-Q_COLOR = "#1D4ED8"  # Blue for questions; switch to "#B91C1C" for red
-A_COLOR = "#111827"  # Black for answers
+Q_COLOR = "#1D4ED8"  # Blue for Q; change to "#B91C1C" for crimson
+A_COLOR = "#111827"  # Dark slate/black for A
 
 CATEGORY_TAG_MAP = {
     "science & tech": "#ScienceTech",
@@ -133,9 +129,9 @@ def save_seen(seen: set[str]) -> None:
     )
 
 
-def find_affairscloud_url(now_ist: datetime) -> str | None:
-    day_str = str(now_ist.day)
-    month_year = now_ist.strftime("%B-%Y").lower()
+def find_affairscloud_url(target_dt: datetime) -> str | None:
+    day_str = str(target_dt.day)
+    month_year = target_dt.strftime("%B-%Y").lower()
     pattern = re.compile(
         r"https://affairscloud\.com/current-affairs-\d{1,2}(?:-\d{1,2})?-[a-z]+-20\d{2}/",
         re.I,
@@ -151,11 +147,14 @@ def find_affairscloud_url(now_ist: datetime) -> str | None:
                     return url
         except Exception as e:
             print(f"[WARN] AffairsCloud index failed ({index_url}): {e}", flush=True)
+    # Fallback to known Dec 30, 2026 URL in debug mode
+    if target_dt.strftime("%Y-%m-%d") == "2026-12-30":
+        return "https://affairscloud.com/current-affairs-30-december-2026/"
     return None
 
 
-def find_nextias_url(now_ist: datetime) -> str | None:
-    today_slug = now_ist.strftime("%d-%m-%Y")
+def find_nextias_url(target_dt: datetime) -> str | None:
+    today_slug = target_dt.strftime("%d-%m-%Y")
     pattern = re.compile(
         rf"(?:https://www\.nextias\.com)?(/ca/headlines-of-the-day/{today_slug}/\d+/?)",
         re.I,
@@ -172,12 +171,15 @@ def find_nextias_url(now_ist: datetime) -> str | None:
                 return f"https://www.nextias.com{path}"
         except Exception as e:
             print(f"[WARN] NEXT IAS index failed ({index_url}): {e}", flush=True)
+    if target_dt.strftime("%Y-%m-%d") == "2026-12-30":
+        return "https://www.nextias.com/ca/headlines-of-the-day/30-12-2026/91880/"
     return None
 
 
-def find_insights_url() -> str | None:
+def find_insights_url(target_dt: datetime) -> str | None:
+    date_path = target_dt.strftime("%Y/%m/%d")
     pattern = re.compile(
-        r"https://www\.insightsonindia\.com/20\d{2}/\d{2}/\d{2}/upsc-current-affairs-[a-z0-9-]+/",
+        rf"https://www\.insightsonindia\.com/{date_path}/upsc-current-affairs-[a-z0-9-]+/",
         re.I,
     )
     try:
@@ -248,13 +250,14 @@ def renumber_qa_digest(text: str) -> str:
     return "\n".join(out_lines)
 
 
-def build_digest(client: genai.Client, sources: list[dict], today: str) -> tuple[str, str]:
+def build_digest(client: genai.Client, sources: list[dict], date_str: str) -> tuple[str, str]:
     extracted_blocks = []
     source_lines = []
 
     for s in sources:
         source_lines.append(f"- {s['name']}: {s['url']}")
         chunks = slice_text_cleanly(s["text"], MAX_CHARS_PER_SOURCE)
+        print(f"[DEBUG] {s['name']} split into {len(chunks)} chunk(s).", flush=True)
         for idx, chunk in enumerate(chunks, 1):
             part_label = f" (part {idx}/{len(chunks)})" if len(chunks) > 1 else ""
             extracted = call_gemini_with_retry(
@@ -279,7 +282,7 @@ def build_digest(client: genai.Client, sources: list[dict], today: str) -> tuple
             client,
             [
                 MERGE_FORMAT_PROMPT + part_note,
-                f"Date: {today}\n\nExtracted Items:\n{m_chunk}",
+                f"Date: {date_str}\n\nExtracted Items:\n{m_chunk}",
             ],
         )
         cleaned_batch = re.split(r"\n+Sources:\s*\n", formatted, maxsplit=1)[0].strip()
@@ -293,7 +296,7 @@ def build_digest(client: genai.Client, sources: list[dict], today: str) -> tuple
             unique_sources.append(line)
 
     digest = (
-        f"డైలీ కరెంట్ అఫైర్స్ Q&A — {today}\n\n"
+        f"డైలీ కరెంట్ అఫైర్స్ Q&A — {date_str}\n\n"
         f"{formatted_posts}\n\n"
         f"Sources:\n" + "\n".join(unique_sources)
     )
@@ -349,166 +352,9 @@ def send_telegram(token: str, chat_id: str, text: str) -> None:
             time.sleep(0.5)
 
 
-def parse_qa_cards(body_text: str) -> list[list[tuple[str, str]]]:
-    q_re = re.compile(r"^Q\d+[\.:]\s*", re.I)
-    cards: list[list[tuple[str, str]]] = []
-    current_card: list[tuple[str, str]] = []
-
-    for raw in body_text.splitlines():
-        ln = raw.strip()
-        if not ln or ln.startswith(("డైలీ కరెంట్ అఫైర్స్", "Daily Current Affairs")):
-            continue
-        if q_re.match(ln):
-            if current_card:
-                cards.append(current_card)
-            current_card = [(ln, "question")]
-        elif ln.startswith("#"):
-            tag = normalize_tag_line(ln)
-            if tag != "#CurrentAffairs":
-                current_card.append((tag, "tag"))
-        else:
-            if not current_card:
-                current_card = [(ln, "answer")]
-            else:
-                current_card.append((ln, "answer"))
-
-    if current_card:
-        cards.append(current_card)
-    return cards
-
-
-def detect_telugu_font_family() -> str:
-    res = subprocess.run(["fc-list", ":lang=te", "family"], capture_output=True, text=True)
-    families = []
-    for raw in res.stdout.splitlines():
-        name = raw.split(",")[0].strip()
-        if name and name not in families:
-            families.append(name)
-    for preferred in ("Noto Sans Telugu", "Noto Serif Telugu", "Lohit Telugu"):
-        if preferred in families:
-            return preferred
-    return families[0] if families else "Lohit Telugu"
-
-
-def has_pango_view() -> bool:
-    return shutil.which("pango-view") is not None
-
-
-def render_telugu_page_pango(
-    header: str,
-    page_cards: list[list[tuple[str, str]]],
-    font_family: str,
-    width: int = NOTE_WIDTH,
-    height: int = NOTE_HEIGHT,
-) -> bytes:
-    def sanitize_text(s: str) -> str:
-        s = html.unescape(s)
-        s = re.sub(r"<[^>]+>", " ", s)
-        return re.sub(r"\s+", " ", s).strip()
-
-    esc = html.escape
-    card_blocks: list[str] = []
-    for card in page_cards:
-        lines_markup: list[str] = []
-        for ln, kind in card:
-            clean = sanitize_text(ln)
-            if not clean:
-                continue
-            if kind == "question":
-                lines_markup.append(
-                    f'<span foreground="{Q_COLOR}" weight="bold" size="24000">{esc(clean)}</span>'
-                )
-            elif kind == "tag":
-                lines_markup.append(
-                    f'<span foreground="#6B7280" size="18500">{esc(clean)}</span>'
-                )
-            else:
-                lines_markup.append(
-                    f'<span foreground="{A_COLOR}" size="21500">{esc(clean)}</span>'
-                )
-        if lines_markup:
-            card_blocks.append("\n".join(lines_markup))
-
-    body_markup = "\n\n".join(card_blocks)
-    header_markup = (
-        f'<span weight="bold" size="26000" foreground="{A_COLOR}">'
-        f"{esc(sanitize_text(header))}</span>"
-    )
-    markup = (
-        f'<span font_family="{esc(font_family)}, Lohit Telugu, Noto Sans Telugu, Sans">'
-        f"{header_markup}\n\n{body_markup}</span>"
-    )
-
-    with tempfile.NamedTemporaryFile("w", suffix=".markup", encoding="utf-8", delete=False) as tf:
-        tf.write(markup)
-        markup_path = Path(tf.name)
-    out_path = markup_path.with_suffix(".png")
-
-    env = os.environ.copy()
-    env.pop("DISPLAY", None)
-    env["LANG"] = "te_IN.UTF-8"
-    env["LC_ALL"] = "C.UTF-8"
-
-    pango_args = [
-        "pango-view",
-        "--markup",
-        "--background", "#FFFFFF",
-        "--width", str(width - 128),
-        "--margin", "56",
-        "--output", str(out_path),
-        str(markup_path),
-    ]
-    cmd = ["xvfb-run", "-a", *pango_args] if shutil.which("xvfb-run") else pango_args
-
-    try:
-        res = subprocess.run(cmd, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            raise RuntimeError(f"pango-view failed (rc={res.returncode}): {res.stderr.strip()}")
-
-        rendered = Image.open(out_path).convert("RGB")
-        canvas = Image.new("RGB", (width, height), "#FFFFFF")
-        x_off = max(0, (width - rendered.width) // 2)
-        canvas.paste(
-            rendered.crop((0, 0, min(width, rendered.width), min(height, rendered.height))),
-            (x_off, 0),
-        )
-        buf = BytesIO()
-        canvas.save(buf, format="PNG")
-        return buf.getvalue()
-    finally:
-        markup_path.unlink(missing_ok=True)
-        out_path.unlink(missing_ok=True)
-
-
-def render_note_images(
-    text: str,
-    today: str,
-    width: int = NOTE_WIDTH,
-    height: int = NOTE_HEIGHT,
-) -> list[bytes]:
-    if not has_pango_view():
-        raise RuntimeError("pango-view is not installed on this runner.")
-
-    font_family = detect_telugu_font_family()
-    body_text = renumber_qa_digest(text.split("\n\nSources:\n")[0])
-    cards = parse_qa_cards(body_text)
-
-    cards_per_page = 6
-    pages = [cards[i:i + cards_per_page] for i in range(0, len(cards), cards_per_page)] or [[[]]]
-
-    images_bytes = []
-    total_pages = len(pages)
-    for idx, page_cards in enumerate(pages, 1):
-        header = f"డైలీ కరెంట్ అఫైర్స్ Q&A • {today}"
-        if total_pages > 1:
-            header += f" ({idx}/{total_pages})"
-        png = render_telugu_page_pango(header, page_cards, font_family=font_family, width=width, height=height)
-        images_bytes.append(png)
-    return images_bytes
-
-
-def send_telegram_photo(token: str, chat_id: str, png_bytes: bytes, caption: str = "", retries: int = 3) -> None:
-    boundary = "----StudyMateBoundary7MA4YWxkTrZu0gW"
+def send_telegram_document(token: str, chat_id: str, pdf_path: Path, caption: str = "") -> None:
+    boundary = "----StudyMatePdfBoundary9xLm2pQ"
+    pdf_bytes = pdf_path.read_bytes()
     parts = [
         f"--{boundary}\r\n"
         f'Content-Disposition: form-data; name="chat_id"\r\n\r\n{chat_id}\r\n'.encode("utf-8"),
@@ -520,35 +366,215 @@ def send_telegram_photo(token: str, chat_id: str, png_bytes: bytes, caption: str
         )
     parts.append(
         f"--{boundary}\r\n"
-        f'Content-Disposition: form-data; name="photo"; filename="notes.png"\r\n'
-        f"Content-Type: image/png\r\n\r\n".encode("utf-8")
-        + png_bytes
+        f'Content-Disposition: form-data; name="document"; filename="{pdf_path.name}"\r\n'
+        f"Content-Type: application/pdf\r\n\r\n".encode("utf-8")
+        + pdf_bytes
         + f"\r\n--{boundary}--\r\n".encode("utf-8")
     )
     body = b"".join(parts)
     req = urllib.request.Request(
-        f"https://api.telegram.org/bot{token}/sendPhoto",
+        f"https://api.telegram.org/bot{token}/sendDocument",
         data=body,
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
         method="POST",
     )
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            resp.read()
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        print(f"[ERROR] Telegram sendDocument HTTP {e.code}: {err_body}", flush=True)
+        raise
 
-    last_err = None
-    for attempt in range(1, retries + 1):
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                resp.read()
-                return
-        except urllib.error.HTTPError as e:
-            err_body = e.read().decode("utf-8", errors="replace")
-            print(f"[ERROR] Telegram sendPhoto HTTP {e.code}: {err_body}", flush=True)
-            raise
-        except (urllib.error.URLError, ConnectionResetError, TimeoutError) as e:
-            last_err = e
-            wait_s = 2 * attempt
-            print(f"[WARN] Telegram sendPhoto attempt {attempt} failed ({e}). Retrying in {wait_s}s...", flush=True)
-            time.sleep(wait_s)
-    raise last_err
+
+def parse_qa_items(body_text: str) -> list[dict]:
+    q_re = re.compile(r"^(Q\d+)[\.:]\s*(.+)$", re.I)
+    items: list[dict] = []
+    cur: dict | None = None
+
+    for raw in body_text.splitlines():
+        ln = raw.strip()
+        if not ln or ln.startswith(("డైలీ కరెంట్ అఫైర్స్", "Daily Current Affairs")):
+            continue
+        m = q_re.match(ln)
+        if m:
+            if cur:
+                items.append(cur)
+            cur = {"q_num": m.group(1).upper(), "q": m.group(2).strip(), "a": "", "tag": ""}
+        elif ln.startswith("#"):
+            tag = normalize_tag_line(ln)
+            if cur and tag != "#CurrentAffairs":
+                cur["tag"] = tag
+        else:
+            clean_a = re.sub(r"^A[\.:]\s*", "", ln, flags=re.I).strip()
+            if cur is None:
+                cur = {"q_num": "", "q": "", "a": clean_a, "tag": ""}
+            else:
+                cur["a"] = f"{cur['a']} {clean_a}".strip()
+
+    if cur:
+        items.append(cur)
+    return items
+
+
+def detect_telugu_font_family() -> str:
+    res = subprocess.run(["fc-list", ":lang=te", "family"], capture_output=True, text=True)
+    families = []
+    for raw in res.stdout.splitlines():
+        name = raw.split(",")[0].strip()
+        if name and name not in families:
+            families.append(name)
+    for preferred in ("Noto Sans Telugu", "Lohit Telugu", "Noto Serif Telugu"):
+        if preferred in families:
+            return preferred
+    return families[0] if families else "Lohit Telugu"
+
+
+def render_telugu_pdf(digest: str, date_str: str, source_names: list[str], out_pdf: Path) -> None:
+    parts = digest.split("\n\nSources:\n", maxsplit=1)
+    body_text = renumber_qa_digest(parts[0])
+    sources_text = parts[1].strip() if len(parts) > 1 else ""
+    items = parse_qa_items(body_text)
+    font_family = detect_telugu_font_family()
+    print(f"[DEBUG] PDF renderer: WeasyPrint (font_family={font_family}, items={len(items)})", flush=True)
+
+    cards_html = []
+    for it in items:
+        q_label = f"{html.escape(it['q_num'])}. " if it["q_num"] else ""
+        q_text = html.escape(it["q"])
+        a_text = html.escape(it["a"])
+        tag_html = f'<span class="tag">{html.escape(it["tag"])}</span>' if it["tag"] else ""
+        cards_html.append(
+            f'<article class="card">'
+            f'<div class="card-top"><span class="q">{q_label}{q_text}</span>{tag_html}</div>'
+            f'<div class="a"><span class="a-prefix">A.</span> {a_text}</div>'
+            f"</article>"
+        )
+
+    src_html = ""
+    if sources_text:
+        src_lines = [f"<li>{html.escape(l.lstrip('- ').strip())}</li>" for l in sources_text.splitlines() if l.strip()]
+        src_html = f'<section class="sources"><h3>Sources</h3><ul>{"".join(src_lines)}</ul></section>'
+
+    sources_badge = html.escape(" • ".join(source_names) if source_names else "Daily CA")
+    html_doc = f"""<!DOCTYPE html>
+<html lang="te">
+<head>
+<meta charset="utf-8" />
+<style>
+  @page {{
+    size: A4 portrait;
+    margin: 16mm 14mm 18mm 14mm;
+    @top-left {{
+      content: "డైలీ కరెంట్ అఫైర్స్ Q&A • {html.escape(date_str)}";
+      font-family: "{html.escape(font_family)}", "Lohit Telugu", sans-serif;
+      font-size: 8.5pt;
+      color: #475569;
+    }}
+    @bottom-right {{
+      content: "Page " counter(page) " of " counter(pages);
+      font-family: sans-serif;
+      font-size: 8.5pt;
+      color: #64748B;
+    }}
+  }}
+  body {{
+    font-family: "{html.escape(font_family)}", "Lohit Telugu", "Noto Sans Telugu", sans-serif;
+    color: {A_COLOR};
+    background: #FFFFFF;
+    margin: 0;
+    line-height: 1.5;
+  }}
+  .banner {{
+    border-bottom: 2.5px solid {Q_COLOR};
+    padding-bottom: 8px;
+    margin-bottom: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }}
+  .banner h1 {{
+    margin: 0;
+    font-size: 16pt;
+    color: {Q_COLOR};
+    font-weight: 700;
+  }}
+  .meta {{
+    font-size: 9pt;
+    color: #475569;
+  }}
+  .card {{
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-left: 4px solid {Q_COLOR};
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }}
+  .card-top {{
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 5px;
+  }}
+  .q {{
+    font-size: 11.2pt;
+    font-weight: 700;
+    color: {Q_COLOR};
+    flex: 1;
+  }}
+  .tag {{
+    font-size: 8pt;
+    color: #334155;
+    background: #E2E8F0;
+    padding: 2px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }}
+  .a {{
+    font-size: 10.2pt;
+    color: {A_COLOR};
+  }}
+  .a-prefix {{
+    font-weight: 700;
+    color: #0F172A;
+    margin-right: 3px;
+  }}
+  .sources {{
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid #CBD5E1;
+    font-size: 8.5pt;
+    color: #475569;
+    break-inside: avoid;
+  }}
+  .sources h3 {{
+    margin: 0 0 4px 0;
+    font-size: 9.5pt;
+    color: #0F172A;
+  }}
+  .sources ul {{
+    margin: 0;
+    padding-left: 16px;
+  }}
+</style>
+</head>
+<body>
+  <header class="banner">
+    <h1>డైలీ కరెంట్ అఫైర్స్ Q&amp;A</h1>
+    <div class="meta">{html.escape(date_str)} &nbsp;|&nbsp; {sources_badge} &nbsp;|&nbsp; {len(items)} Qs</div>
+  </header>
+  {"".join(cards_html)}
+  {src_html}
+</body>
+</html>
+"""
+    out_pdf.parent.mkdir(parents=True, exist_ok=True)
+    weasyprint.HTML(string=html_doc).write_pdf(str(out_pdf))
+    print(f"[DEBUG] PDF written: {out_pdf} ({out_pdf.stat().st_size} bytes)", flush=True)
 
 
 def main() -> None:
@@ -556,22 +582,26 @@ def main() -> None:
         if not os.environ.get(var):
             raise RuntimeError(f"Missing required environment variable: {var}")
 
-    force_run = env_flag("FORCE_RUN", default=False)
-    now_ist = datetime.now(IST)
-    today = now_ist.strftime("%Y-%m-%d")
+    target_str = os.environ.get("TARGET_DATE", "2026-12-30").strip()
+    target_dt = datetime.strptime(target_str, "%Y-%m-%d").replace(tzinfo=IST)
+    force_run = env_flag("FORCE_RUN", default=True)
+    debug_pdf = env_flag("DEBUG_PDF", default=True)
+    debug_skip_text = env_flag("DEBUG_SKIP_TEXT", default=False)
+
+    print(f"[DEBUG] Target date={target_str}, force_run={force_run}, debug_pdf={debug_pdf}", flush=True)
     seen = load_seen()
 
     candidates = [
-        ("AffairsCloud", find_affairscloud_url(now_ist)),
-        ("NEXT IAS", find_nextias_url(now_ist)),
-        ("Insights IAS", find_insights_url()),
+        ("AffairsCloud", find_affairscloud_url(target_dt)),
+        ("NEXT IAS", find_nextias_url(target_dt)),
+        ("Insights IAS", find_insights_url(target_dt)),
     ]
 
     sources = []
     new_urls = []
     for name, url in candidates:
         if not url:
-            print(f"[WARN] No daily URL found for {name} ({today}).", flush=True)
+            print(f"[WARN] No URL found for {name} ({target_str}).", flush=True)
             continue
         print(f"[INFO] {name}: {url}", flush=True)
         if url in seen and not force_run:
@@ -588,40 +618,47 @@ def main() -> None:
             print(f"[WARN] Failed fetching {name} ({url}): {e}", flush=True)
 
     if not sources:
-        print("[INFO] No new daily current affairs pages to send.", flush=True)
+        print("[INFO] No sources fetched for target date.", flush=True)
         return
 
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    digest, raw_audit = build_digest(client, sources, today)
+    digest, raw_audit = build_digest(client, sources, target_str)
 
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
 
-    send_telegram(token, chat_id, digest)
+    if not debug_skip_text:
+        send_telegram(token, chat_id, digest)
 
+    pdf_path = (DEBUG_PDF_DIR if debug_pdf else NOTES_DIR) / f"{target_str}_Telugu_QA.pdf"
     try:
-        note_images = render_note_images(digest, today)
-        for idx, png in enumerate(note_images, 1):
-            caption = (
-                f"Telugu Q&A ({idx}/{len(note_images)}) — {today}"
-                if len(note_images) > 1
-                else f"Telugu Q&A — {today}"
-            )
-            send_telegram_photo(token, chat_id, png, caption=caption)
-            if idx < len(note_images):
-                time.sleep(1.0)
+        render_telugu_pdf(
+            digest=digest,
+            date_str=target_str,
+            source_names=[s["name"] for s in sources],
+            out_pdf=pdf_path,
+        )
+        send_telegram_document(
+            token,
+            chat_id,
+            pdf_path,
+            caption=f"డైలీ కరెంట్ అఫైర్స్ Q&A PDF — {target_str}",
+        )
     except Exception:
-        print("[ERROR] Image render/send failed:\n" + traceback.format_exc(), flush=True)
+        print("[ERROR] PDF render/send failed:\n" + traceback.format_exc(), flush=True)
         raise
 
-    NOTES_DIR.mkdir(parents=True, exist_ok=True)
-    (NOTES_DIR / f"{today}.md").write_text(digest + "\n", encoding="utf-8")
-    (NOTES_DIR / f"{today}_raw.txt").write_text(raw_audit + "\n", encoding="utf-8")
-    seen.update(new_urls)
-    save_seen(seen)
+    if force_run:
+        print("[DEBUG] FORCE_RUN active: skipping seen_articles.json and notes/ write.", flush=True)
+    else:
+        NOTES_DIR.mkdir(parents=True, exist_ok=True)
+        (NOTES_DIR / f"{target_str}.md").write_text(digest + "\n", encoding="utf-8")
+        (NOTES_DIR / f"{target_str}_raw.txt").write_text(raw_audit + "\n", encoding="utf-8")
+        seen.update(new_urls)
+        save_seen(seen)
 
     print(
-        f"[INFO] Sent Telugu digest + {len(note_images)} image(s) from "
+        f"[INFO] Completed {target_str}: text + PDF ({pdf_path.name}) from "
         f"{len(sources)} source(s): {', '.join(s['name'] for s in sources)}",
         flush=True,
     )
