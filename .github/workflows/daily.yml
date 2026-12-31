@@ -24,7 +24,7 @@ jobs:
           set -e
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
-            fontconfig fonts-lohit-telu \
+            fontconfig fonts-lohit-telu poppler-utils \
             libpango-1.0-0 libharfbuzz0b libpangoft2-1.0-0 \
             libcairo2 libgdk-pixbuf-2.0-0 libffi-dev shared-mime-info
           fc-cache -f
@@ -34,7 +34,7 @@ jobs:
       - name: Install Python dependencies
         run: pip install --no-cache-dir google-genai weasyprint
 
-      - name: Run daily notes script (DEBUG PDF - 2026-12-30)
+      - name: Run daily notes script (DEBUG PDFs - 2026-12-30)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -43,12 +43,13 @@ jobs:
           FORCE_RUN: "true"
           DEBUG_PDF: "true"
           DEBUG_SKIP_TEXT: "false"
+          CARDS_PER_SLIDE: "5"
         run: python daily_notes.py
 
-      - name: Upload debug Telugu PDF artifact
+      - name: Upload debug Telugu PDFs artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: debug-telugu-notes-pdf-2026-12-30
+          name: debug-telugu-notes-pdfs-2026-12-30
           path: debug_pdf/*.pdf
           if-no-files-found: ignore
