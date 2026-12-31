@@ -8,6 +8,7 @@ import re
 import subprocess
 import time
 import traceback
+import unicodedata
 import urllib.error
 import urllib.request
 from google import genai
@@ -381,14 +382,17 @@ def send_telegram_document(token: str, chat_id: str, pdf_path: Path, caption: st
 
 
 def clean_display_text(text: str) -> str:
-    text = text.replace("\ufffd", "").replace("\ufffc", "").replace("\ufeff", "")
+    text = unicodedata.normalize("NFC", text)
+    # Remove replacement boxes, BOM, and zero-width joiners/non-joiners that break shaping
+    text = re.sub(r"[\u200b-\u200f\ufeff\ufffc\ufffd]", "", text)
     text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
+    # Keep Telugu (including virama/matras), ASCII, common punctuation, and ₹/%
     text = re.sub(
         r"[^\u0C00-\u0C7F\u0020-\u007E\u2010-\u2015\u2018-\u201F\u20B9%°–—]",
-        " ",
+        "",
         text,
     )
-    return re.sub(r"\s+", " ", text).strip()
+    return re.sub(r"[ \t]+", " ", text).strip()
 
 
 def parse_qa_items(body_text: str) -> list[dict]:
@@ -428,7 +432,7 @@ def detect_telugu_font_family() -> str:
         name = raw.split(",")[0].strip()
         if name and name not in families:
             families.append(name)
-    for preferred in ("Noto Sans Telugu", "Lohit Telugu", "Noto Serif Telugu"):
+    for preferred in ("Noto Sans Telugu", "Noto Serif Telugu", "Lohit Telugu"):
         if preferred in families:
             return preferred
     return families[0] if families else "Lohit Telugu"
@@ -482,6 +486,7 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
     body_text = renumber_qa_digest(digest.split("\n\nSources:\n", maxsplit=1)[0])
     items = parse_qa_items(body_text)
     font_family = detect_telugu_font_family()
+    print(f"[DEBUG] Telegram PDF font_family={font_family}, items={len(items)}", flush=True)
 
     try:
         display_date = datetime.strptime(date_str, "%Y-%m-%d").strftime("%d-%m-%Y")
@@ -591,6 +596,7 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
     font-weight: 700;
     color: {Q_COLOR};
     flex: 1;
+    line-height: 1.45;
   }}
   .tag {{
     font-size: 8pt;
@@ -631,6 +637,7 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     font_family = detect_telugu_font_family()
     cards_per_slide = max(1, cards_per_slide)
     slides = [items[i:i + cards_per_slide] for i in range(0, len(items), cards_per_slide)] or [[]]
+    print(f"[DEBUG] Slides PDF font_family={font_family}, slides={len(slides)}", flush=True)
 
     try:
         display_date = datetime.strptime(date_str, "%Y-%m-%d").strftime("%d-%m-%Y")
@@ -766,7 +773,7 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     font-size: 23pt;
     font-weight: 700;
     color: {Q_COLOR};
-    line-height: 1.35;
+    line-height: 1.45;
     flex: 1;
   }}
   .tag {{
@@ -827,6 +834,7 @@ def main() -> None:
     today = now_ist.strftime("%Y-%m-%d")
     cards_per_slide = int(os.environ.get("CARDS_PER_SLIDE", "5").strip() or "5")
 
+    print(f"[DEBUG] Daily run date={today}, force_run={force_run}, cards_per_slide={cards_per_slide}", flush=True)
     seen = load_seen()
 
     candidates = [
