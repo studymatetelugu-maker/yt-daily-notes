@@ -67,17 +67,18 @@ MERGE_FORMAT_PROMPT = """You are writing direct copy-paste Telugu Q&A current af
 Strictly ground EVERY word in the extracted items below. Never invent or extrapolate dates, numbers, amounts, percentages, or entities. If a figure or date is uncertain or absent, omit it.
 
 1. Deduplicate overlapping stories and include ALL distinct, exam-relevant items (do NOT cap at 10).
-2. Keep every Question short and clear in Telugu (natural exam-style phrasing).
-3. Keep every Answer minimal (1 crisp Telugu sentence with exact verified figures/dates/names from the source).
-4. Format EVERY item using this exact structure:
+2. Use natural hybrid exam Telugu: keep standard English acronyms, abbreviations, acts, schemes, institutions, and proper nouns in English/Latin script (for example: SEZ, EPF, MSME, NTH, RBI, MoU, LoI, GDP, CPI, WPI, FDI, AI, ISRO, DRDO) instead of transliterating acronyms into Telugu letters.
+3. Keep every Question short and clear in Telugu (natural exam-style phrasing).
+4. Keep every Answer minimal (1 crisp Telugu sentence with exact verified figures/dates/names from the source).
+5. Format EVERY item using this exact structure:
 
 Q1. <తెలుగులో చిన్న ప్రశ్న?>
 A. <ఖచ్చితమైన గణాంకాలు/తేదీలతో 1 చిన్న వాక్యం.>
 #<CategorySingleWord>
 
-5. Leave one blank line between items.
-6. Do NOT add extra labels on items.
-7. Do NOT include a Sources section or source names anywhere.
+6. Leave one blank line between items.
+7. Do NOT add extra labels on items.
+8. Do NOT include a Sources section or source names anywhere.
 """
 
 
@@ -383,10 +384,8 @@ def send_telegram_document(token: str, chat_id: str, pdf_path: Path, caption: st
 
 def clean_display_text(text: str) -> str:
     text = unicodedata.normalize("NFC", text)
-    # Remove replacement boxes, BOM, and zero-width joiners/non-joiners that break shaping
     text = re.sub(r"[\u200b-\u200f\ufeff\ufffc\ufffd]", "", text)
     text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
-    # Keep Telugu (including virama/matras), ASCII, common punctuation, and ₹/%
     text = re.sub(
         r"[^\u0C00-\u0C7F\u0020-\u007E\u2010-\u2015\u2018-\u201F\u20B9%°–—]",
         "",
@@ -486,7 +485,6 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
     body_text = renumber_qa_digest(digest.split("\n\nSources:\n", maxsplit=1)[0])
     items = parse_qa_items(body_text)
     font_family = detect_telugu_font_family()
-    print(f"[DEBUG] Telegram PDF font_family={font_family}, items={len(items)}", flush=True)
 
     try:
         display_date = datetime.strptime(date_str, "%Y-%m-%d").strftime("%d-%m-%Y")
@@ -637,7 +635,6 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     font_family = detect_telugu_font_family()
     cards_per_slide = max(1, cards_per_slide)
     slides = [items[i:i + cards_per_slide] for i in range(0, len(items), cards_per_slide)] or [[]]
-    print(f"[DEBUG] Slides PDF font_family={font_family}, slides={len(slides)}", flush=True)
 
     try:
         display_date = datetime.strptime(date_str, "%Y-%m-%d").strftime("%d-%m-%Y")
@@ -834,7 +831,6 @@ def main() -> None:
     today = now_ist.strftime("%Y-%m-%d")
     cards_per_slide = int(os.environ.get("CARDS_PER_SLIDE", "5").strip() or "5")
 
-    print(f"[DEBUG] Daily run date={today}, force_run={force_run}, cards_per_slide={cards_per_slide}", flush=True)
     seen = load_seen()
 
     candidates = [
