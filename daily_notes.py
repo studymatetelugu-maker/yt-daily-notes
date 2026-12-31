@@ -1,3 +1,4 @@
+from base64 import b64encode
 from datetime import datetime, timedelta, timezone
 import html
 import json
@@ -16,6 +17,14 @@ import weasyprint
 STATE_FILE = Path("seen_articles.json")
 NOTES_DIR = Path("notes")
 DEBUG_PDF_DIR = Path("debug_pdf")
+LOGO_CANDIDATES = [
+    Path("assets/logo.png"),
+    Path("assets/logo.jpg"),
+    Path("assets/logo.jpeg"),
+    Path("assets/logo.svg"),
+    Path("logo.png"),
+    Path("logo.svg"),
+]
 IST = timezone(timedelta(hours=5, minutes=30))
 
 MODELS = [
@@ -28,7 +37,6 @@ MAX_OUTPUT_TOKENS = 16384
 TELEGRAM_CHUNK_LIMIT = 3800
 
 Q_COLOR = "#1D4ED8"  # Bold blue for title and Q
-BRAND_COLOR = "#0F172A"  # Deep slate/navy for brand highlight
 A_COLOR = "#111827"  # Dark slate/black for A
 
 CATEGORY_TAG_MAP = {
@@ -420,6 +428,25 @@ def detect_telugu_font_family() -> str:
     return families[0] if families else "Lohit Telugu"
 
 
+def get_logo_data_uri() -> str | None:
+    env_logo = os.environ.get("LOGO_PATH", "").strip()
+    candidates = ([Path(env_logo)] if env_logo else []) + LOGO_CANDIDATES
+    for path in candidates:
+        if path.exists() and path.is_file():
+            ext = path.suffix.lower()
+            mime = {
+                ".svg": "image/svg+xml",
+                ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg",
+                ".webp": "image/webp",
+            }.get(ext, "image/png")
+            encoded = b64encode(path.read_bytes()).decode("ascii")
+            print(f"[DEBUG] Using fixed PDF logo: {path}", flush=True)
+            return f"data:{mime};base64,{encoded}"
+    print("[DEBUG] No logo file found; using fallback monogram badge.", flush=True)
+    return None
+
+
 def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
     body_text = renumber_qa_digest(digest.split("\n\nSources:\n", maxsplit=1)[0])
     items = parse_qa_items(body_text)
@@ -430,6 +457,12 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
         display_date = datetime.strptime(date_str, "%Y-%m-%d").strftime("%d-%m-%Y")
     except ValueError:
         display_date = date_str
+
+    logo_uri = get_logo_data_uri()
+    if logo_uri:
+        logo_html = f'<img class="logo-img" src="{logo_uri}" alt="Study Mate Telugu Logo" />'
+    else:
+        logo_html = '<div class="logo-badge">SM</div>'
 
     cards_html = []
     for it in items:
@@ -454,7 +487,7 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
 <style>
   @page {{
     size: A4 portrait;
-    margin: 31mm 14mm 18mm 14mm;
+    margin: 26mm 14mm 18mm 14mm;
     @top-center {{
       content: element(pageHeader);
       width: 100%;
@@ -475,31 +508,47 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
   }}
   .page-header {{
     position: running(pageHeader);
+    display: flex;
+    align-items: center;
+    gap: 10px;
     width: 100%;
-    text-align: center;
-    padding: 4px 0 8px 0;
-    border-bottom: 2px solid #BFDBFE;
+    padding: 4px 0 7px 0;
+    border-bottom: 2px solid #93C5FD;
   }}
-  .brand-pill {{
-    display: inline-block;
-    background: {BRAND_COLOR};
+  .logo-img {{
+    width: 34px;
+    height: 34px;
+    object-fit: contain;
+    border-radius: 7px;
+    border: 1px solid #BFDBFE;
+    background: #FFFFFF;
+    flex-shrink: 0;
+  }}
+  .logo-badge {{
+    width: 34px;
+    height: 34px;
+    border-radius: 7px;
+    background: {Q_COLOR};
     color: #FFFFFF;
-    font-size: 10.5pt;
+    font-family: sans-serif;
+    font-size: 11pt;
     font-weight: 700;
-    letter-spacing: 0.4px;
-    padding: 2px 12px;
-    border-radius: 999px;
-    margin-bottom: 5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
   }}
   .title-banner {{
-    display: block;
+    flex: 1;
     background: #EFF6FF;
     border: 1px solid #93C5FD;
     border-radius: 7px;
-    padding: 4px 10px;
+    padding: 6px 12px;
     color: {Q_COLOR};
-    font-size: 12.2pt;
+    font-size: 11.8pt;
     font-weight: 700;
+    text-align: center;
+    white-space: nowrap;
   }}
   .card {{
     background: #F8FAFC;
@@ -545,7 +594,7 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
 </head>
 <body>
   <div class="page-header">
-    <div class="brand-pill">Study Mate Telugu</div>
+    {logo_html}
     <div class="title-banner">Daily Current Affairs Q&amp;A - Date: {esc_date}</div>
   </div>
   {"".join(cards_html)}
