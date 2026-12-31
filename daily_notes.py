@@ -37,7 +37,7 @@ MAX_OUTPUT_TOKENS = 16384
 TELEGRAM_CHUNK_LIMIT = 3800
 
 Q_COLOR = "#1D4ED8"  # Bold blue for title and Q
-A_COLOR = "#111827"  # Dark slate/black for A
+A_COLOR = "#0F172A"  # Deep ink for A
 
 CATEGORY_TAG_MAP = {
     "science & tech": "#ScienceTech",
@@ -447,19 +447,27 @@ def get_logo_data_uri() -> str | None:
     return None
 
 
-def _build_cards_html(items: list[dict]) -> str:
+def _build_cards_html(items: list[dict], slide_mode: bool = False) -> str:
     cards_html = []
     for it in items:
         q_label = f"{html.escape(it['q_num'])}. " if it["q_num"] else ""
         q_text = html.escape(it["q"])
         a_text = html.escape(it["a"])
         tag_html = f'<span class="tag">{html.escape(it["tag"])}</span>' if it["tag"] else ""
-        cards_html.append(
-            f'<article class="card">'
-            f'<div class="card-top"><span class="q">{q_label}{q_text}</span>{tag_html}</div>'
-            f'<div class="a"><span class="a-prefix">A.</span> {a_text}</div>'
-            f"</article>"
-        )
+        if slide_mode:
+            cards_html.append(
+                f'<article class="card">'
+                f'<div class="q-row"><span class="q">{q_label}{q_text}</span>{tag_html}</div>'
+                f'<div class="a-row"><span class="a-prefix">A.</span> <span class="a-text">{a_text}</span></div>'
+                f"</article>"
+            )
+        else:
+            cards_html.append(
+                f'<article class="card">'
+                f'<div class="card-top"><span class="q">{q_label}{q_text}</span>{tag_html}</div>'
+                f'<div class="a"><span class="a-prefix">A.</span> {a_text}</div>'
+                f"</article>"
+            )
     return "".join(cards_html)
 
 
@@ -481,7 +489,7 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
     else:
         logo_html = '<div class="logo-badge">SM</div>'
 
-    cards_html = _build_cards_html(items)
+    cards_html = _build_cards_html(items, slide_mode=False)
     esc_font = html.escape(font_family)
     esc_date = html.escape(display_date)
 
@@ -612,8 +620,8 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
     print(f"[DEBUG] Telegram PDF written: {out_pdf} ({out_pdf.stat().st_size} bytes)", flush=True)
 
 
-def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide: int = 3) -> None:
-    """Instagram/image-friendly 4:5 slide PDF with fewer cards and large Telugu fonts."""
+def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide: int = 5) -> None:
+    """Instagram/image-friendly 4:5 slide PDF (5 cards/slide) with high-contrast Q & A."""
     body_text = renumber_qa_digest(digest.split("\n\nSources:\n", maxsplit=1)[0])
     items = parse_qa_items(body_text)
     font_family = detect_telugu_font_family()
@@ -642,7 +650,7 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     slide_sections = []
     total_slides = len(slides)
     for idx, slide_items in enumerate(slides, 1):
-        cards_html = _build_cards_html(slide_items)
+        cards_html = _build_cards_html(slide_items, slide_mode=True)
         break_cls = " slide-break" if idx < total_slides else ""
         slide_sections.append(
             f'<section class="slide{break_cls}">'
@@ -676,7 +684,7 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     width: 285mm;
     height: 356.25mm;
     box-sizing: border-box;
-    padding: 14mm 14mm 12mm 14mm;
+    padding: 10mm 11mm 9mm 11mm;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -689,13 +697,13 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
   .slide-header {{
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding-bottom: 10px;
+    gap: 12px;
+    padding-bottom: 8px;
     border-bottom: 3px solid #93C5FD;
   }}
   .logo-img {{
-    width: 68px;
-    height: 68px;
+    width: 62px;
+    height: 62px;
     object-fit: cover;
     border-radius: 50%;
     border: 2px solid #93C5FD;
@@ -703,13 +711,13 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     flex-shrink: 0;
   }}
   .logo-badge {{
-    width: 68px;
-    height: 68px;
+    width: 62px;
+    height: 62px;
     border-radius: 50%;
     background: {Q_COLOR};
     color: #FFFFFF;
     font-family: sans-serif;
-    font-size: 20pt;
+    font-size: 18pt;
     font-weight: 700;
     display: flex;
     align-items: center;
@@ -721,9 +729,9 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     background: #EFF6FF;
     border: 1.5px solid #93C5FD;
     border-radius: 10px;
-    padding: 12px 16px;
+    padding: 10px 14px;
     color: {Q_COLOR};
-    font-size: 18pt;
+    font-size: 17pt;
     font-weight: 700;
     line-height: 1.25;
     text-align: center;
@@ -734,55 +742,65 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 16px;
-    padding: 12px 0;
+    gap: 9px;
+    padding: 8px 0;
   }}
   .card {{
-    background: #F8FAFC;
+    background: #FFFFFF;
     border: 1.5px solid #CBD5E1;
     border-left: 7px solid {Q_COLOR};
-    border-radius: 10px;
-    padding: 18px 20px;
+    border-radius: 9px;
+    overflow: hidden;
     break-inside: avoid;
   }}
-  .card-top {{
+  .q-row {{
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 14px;
-    margin-bottom: 10px;
+    gap: 10px;
+    background: #EFF6FF;
+    padding: 8px 13px;
+    border-bottom: 1px solid #DBEAFE;
   }}
   .q {{
-    font-size: 17.5pt;
+    font-size: 14.4pt;
     font-weight: 700;
     color: {Q_COLOR};
-    line-height: 1.45;
+    line-height: 1.38;
     flex: 1;
   }}
   .tag {{
-    font-size: 11.5pt;
-    color: #334155;
-    background: #E2E8F0;
-    padding: 4px 12px;
+    font-size: 10.2pt;
+    font-weight: 600;
+    color: #1E3A8A;
+    background: #DBEAFE;
+    padding: 3px 9px;
     border-radius: 999px;
     white-space: nowrap;
   }}
-  .a {{
-    font-size: 15.5pt;
-    color: {A_COLOR};
-    line-height: 1.5;
+  .a-row {{
+    padding: 9px 13px;
+    background: #F8FAFC;
+    line-height: 1.45;
   }}
   .a-prefix {{
+    font-size: 13.8pt;
     font-weight: 700;
-    color: #0F172A;
+    color: {Q_COLOR};
     margin-right: 4px;
+  }}
+  .a-text {{
+    font-size: 13.6pt;
+    font-weight: 500;
+    color: {A_COLOR};
   }}
   .slide-footer {{
     text-align: right;
     font-family: sans-serif;
-    font-size: 11.5pt;
+    font-size: 11pt;
+    font-weight: 600;
     color: #64748B;
-    padding-top: 4px;
+    padding-top: 2px;
   }}
 </style>
 </head>
@@ -806,7 +824,7 @@ def main() -> None:
     force_run = env_flag("FORCE_RUN", default=True)
     debug_pdf = env_flag("DEBUG_PDF", default=True)
     debug_skip_text = env_flag("DEBUG_SKIP_TEXT", default=False)
-    cards_per_slide = int(os.environ.get("CARDS_PER_SLIDE", "3").strip() or "3")
+    cards_per_slide = int(os.environ.get("CARDS_PER_SLIDE", "5").strip() or "5")
 
     print(f"[DEBUG] Target date={target_str}, force_run={force_run}, debug_pdf={debug_pdf}", flush=True)
     seen = load_seen()
