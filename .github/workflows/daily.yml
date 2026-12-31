@@ -1,6 +1,9 @@
-name: Daily Current Affairs (Debug PDF - Dec 30)
+name: Daily Current Affairs
 
 on:
+  schedule:
+    - cron: "0 4 * * *"     # 04:00 UTC = 9:30 AM IST
+    - cron: "30 12 * * *"   # 12:30 UTC = 6:00 PM IST
   workflow_dispatch:
 
 permissions:
@@ -34,22 +37,20 @@ jobs:
       - name: Install Python dependencies
         run: pip install --no-cache-dir google-genai weasyprint
 
-      - name: Run daily notes script (DEBUG PDFs - 2026-12-30)
+      - name: Run daily notes script
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TARGET_DATE: "2026-12-30"
-          FORCE_RUN: "true"
-          DEBUG_PDF: "true"
-          DEBUG_SKIP_TEXT: "false"
           CARDS_PER_SLIDE: "5"
         run: python daily_notes.py
 
-      - name: Upload debug Telugu PDFs artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: debug-telugu-notes-pdfs-2026-12-30
-          path: debug_pdf/*.pdf
-          if-no-files-found: ignore
+      - name: Commit updated notes and state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add seen_articles.json notes/
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update daily current affairs"
+            git push
+          fi
