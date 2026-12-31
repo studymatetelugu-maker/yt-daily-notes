@@ -16,7 +16,6 @@ import weasyprint
 
 STATE_FILE = Path("seen_articles.json")
 NOTES_DIR = Path("notes")
-DEBUG_PDF_DIR = Path("debug_pdf")
 LOGO_CANDIDATES = [
     Path("assets/logo.png"),
     Path("assets/logo.jpg"),
@@ -155,8 +154,6 @@ def find_affairscloud_url(target_dt: datetime) -> str | None:
                     return url
         except Exception as e:
             print(f"[WARN] AffairsCloud index failed ({index_url}): {e}", flush=True)
-    if target_dt.strftime("%Y-%m-%d") == "2026-12-30":
-        return "https://affairscloud.com/current-affairs-30-december-2026/"
     return None
 
 
@@ -178,8 +175,6 @@ def find_nextias_url(target_dt: datetime) -> str | None:
                 return f"https://www.nextias.com{path}"
         except Exception as e:
             print(f"[WARN] NEXT IAS index failed ({index_url}): {e}", flush=True)
-    if target_dt.strftime("%Y-%m-%d") == "2026-12-30":
-        return "https://www.nextias.com/ca/headlines-of-the-day/30-12-2026/91880/"
     return None
 
 
@@ -264,7 +259,7 @@ def build_digest(client: genai.Client, sources: list[dict], date_str: str) -> tu
     for s in sources:
         source_lines.append(f"- {s['name']}: {s['url']}")
         chunks = slice_text_cleanly(s["text"], MAX_CHARS_PER_SOURCE)
-        print(f"[DEBUG] {s['name']} split into {len(chunks)} chunk(s).", flush=True)
+        print(f"[INFO] {s['name']} split into {len(chunks)} chunk(s).", flush=True)
         for idx, chunk in enumerate(chunks, 1):
             part_label = f" (part {idx}/{len(chunks)})" if len(chunks) > 1 else ""
             extracted = call_gemini_with_retry(
@@ -452,9 +447,7 @@ def get_logo_data_uri() -> str | None:
                 ".webp": "image/webp",
             }.get(ext, "image/png")
             encoded = b64encode(path.read_bytes()).decode("ascii")
-            print(f"[DEBUG] Using fixed PDF logo: {path}", flush=True)
             return f"data:{mime};base64,{encoded}"
-    print("[DEBUG] No logo file found; using fallback monogram badge.", flush=True)
     return None
 
 
@@ -485,11 +478,10 @@ def _build_cards_html(items: list[dict], slide_mode: bool = False) -> str:
 
 
 def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
-    """Telegram-friendly A4 PDF (kept unchanged)."""
+    """Telegram-friendly A4 PDF."""
     body_text = renumber_qa_digest(digest.split("\n\nSources:\n", maxsplit=1)[0])
     items = parse_qa_items(body_text)
     font_family = detect_telugu_font_family()
-    print(f"[DEBUG] Telegram PDF renderer: WeasyPrint (font_family={font_family}, items={len(items)})", flush=True)
 
     try:
         display_date = datetime.strptime(date_str, "%Y-%m-%d").strftime("%d-%m-%Y")
@@ -630,21 +622,15 @@ def render_telugu_pdf(digest: str, date_str: str, out_pdf: Path) -> None:
 """
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
     weasyprint.HTML(string=html_doc).write_pdf(str(out_pdf))
-    print(f"[DEBUG] Telegram PDF written: {out_pdf} ({out_pdf.stat().st_size} bytes)", flush=True)
 
 
 def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide: int = 5) -> None:
-    """Instagram/image-friendly 4:5 slide PDF (5 cards/slide) filling vertical space with large Telugu fonts."""
+    """Instagram/image-friendly 4:5 slide PDF (5 cards/slide) with high-contrast Q & A."""
     body_text = renumber_qa_digest(digest.split("\n\nSources:\n", maxsplit=1)[0])
     items = parse_qa_items(body_text)
     font_family = detect_telugu_font_family()
     cards_per_slide = max(1, cards_per_slide)
     slides = [items[i:i + cards_per_slide] for i in range(0, len(items), cards_per_slide)] or [[]]
-    print(
-        f"[DEBUG] Slides PDF renderer: WeasyPrint (font_family={font_family}, "
-        f"items={len(items)}, slides={len(slides)}, per_slide={cards_per_slide})",
-        flush=True,
-    )
 
     try:
         display_date = datetime.strptime(date_str, "%Y-%m-%d").strftime("%d-%m-%Y")
@@ -676,7 +662,6 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
             f"</section>"
         )
 
-    # 4:5 aspect ratio matching 1080x1350 Instagram carousel
     html_doc = f"""<!DOCTYPE html>
 <html lang="te">
 <head>
@@ -754,15 +739,13 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     flex: 1;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: 12px;
     padding: 12px 0 8px 0;
   }}
   .card {{
-    flex: 1;
     display: flex;
     flex-direction: column;
-    justify-content: center;
     background: #FFFFFF;
     border: 2px solid #CBD5E1;
     border-left: 9px solid {Q_COLOR};
@@ -796,9 +779,8 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     white-space: nowrap;
   }}
   .a-row {{
-    flex: 1;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     padding: 13px 16px;
     background: #F8FAFC;
     line-height: 1.48;
@@ -808,6 +790,8 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
     font-weight: 700;
     color: {Q_COLOR};
     margin-right: 6px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }}
   .a-text {{
     font-size: 20pt;
@@ -831,7 +815,6 @@ def render_slides_pdf(digest: str, date_str: str, out_pdf: Path, cards_per_slide
 """
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
     weasyprint.HTML(string=html_doc).write_pdf(str(out_pdf))
-    print(f"[DEBUG] Slides PDF written: {out_pdf} ({out_pdf.stat().st_size} bytes)", flush=True)
 
 
 def main() -> None:
@@ -839,27 +822,24 @@ def main() -> None:
         if not os.environ.get(var):
             raise RuntimeError(f"Missing required environment variable: {var}")
 
-    target_str = os.environ.get("TARGET_DATE", "2026-12-30").strip()
-    target_dt = datetime.strptime(target_str, "%Y-%m-%d").replace(tzinfo=IST)
-    force_run = env_flag("FORCE_RUN", default=True)
-    debug_pdf = env_flag("DEBUG_PDF", default=True)
-    debug_skip_text = env_flag("DEBUG_SKIP_TEXT", default=False)
+    force_run = env_flag("FORCE_RUN", default=False)
+    now_ist = datetime.now(IST)
+    today = now_ist.strftime("%Y-%m-%d")
     cards_per_slide = int(os.environ.get("CARDS_PER_SLIDE", "5").strip() or "5")
 
-    print(f"[DEBUG] Target date={target_str}, force_run={force_run}, debug_pdf={debug_pdf}", flush=True)
     seen = load_seen()
 
     candidates = [
-        ("AffairsCloud", find_affairscloud_url(target_dt)),
-        ("NEXT IAS", find_nextias_url(target_dt)),
-        ("Insights IAS", find_insights_url(target_dt)),
+        ("AffairsCloud", find_affairscloud_url(now_ist)),
+        ("NEXT IAS", find_nextias_url(now_ist)),
+        ("Insights IAS", find_insights_url(now_ist)),
     ]
 
     sources = []
     new_urls = []
     for name, url in candidates:
         if not url:
-            print(f"[WARN] No URL found for {name} ({target_str}).", flush=True)
+            print(f"[WARN] No daily URL found for {name} ({today}).", flush=True)
             continue
         print(f"[INFO] {name}: {url}", flush=True)
         if url in seen and not force_run:
@@ -876,34 +856,32 @@ def main() -> None:
             print(f"[WARN] Failed fetching {name} ({url}): {e}", flush=True)
 
     if not sources:
-        print("[INFO] No sources fetched for target date.", flush=True)
+        print("[INFO] No new daily current affairs pages to send.", flush=True)
         return
 
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    digest, raw_audit = build_digest(client, sources, target_str)
+    digest, raw_audit = build_digest(client, sources, today)
 
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
 
-    if not debug_skip_text:
-        send_telegram(token, chat_id, digest)
+    send_telegram(token, chat_id, digest)
 
-    out_dir = DEBUG_PDF_DIR if debug_pdf else NOTES_DIR
-    telegram_pdf = out_dir / f"{target_str}_Telugu_QA.pdf"
-    slides_pdf = out_dir / f"{target_str}_Telugu_QA_Slides.pdf"
+    telegram_pdf = NOTES_DIR / f"{today}_Telugu_QA.pdf"
+    slides_pdf = NOTES_DIR / f"{today}_Telugu_QA_Slides.pdf"
 
     try:
-        render_telugu_pdf(digest=digest, date_str=target_str, out_pdf=telegram_pdf)
+        render_telugu_pdf(digest=digest, date_str=today, out_pdf=telegram_pdf)
         send_telegram_document(
             token,
             chat_id,
             telegram_pdf,
-            caption=f"Study Mate Telugu — Daily Current Affairs Q&A PDF ({target_str})",
+            caption=f"Study Mate Telugu — Daily Current Affairs Q&A PDF ({today})",
         )
 
         render_slides_pdf(
             digest=digest,
-            date_str=target_str,
+            date_str=today,
             out_pdf=slides_pdf,
             cards_per_slide=cards_per_slide,
         )
@@ -911,23 +889,20 @@ def main() -> None:
             token,
             chat_id,
             slides_pdf,
-            caption=f"Study Mate Telugu — Instagram Slide PDF ({target_str}, {cards_per_slide} Qs/slide)",
+            caption=f"Study Mate Telugu — Instagram Slide PDF ({today}, {cards_per_slide} Qs/slide)",
         )
     except Exception:
         print("[ERROR] PDF render/send failed:\n" + traceback.format_exc(), flush=True)
         raise
 
-    if force_run:
-        print("[DEBUG] FORCE_RUN active: skipping seen_articles.json and notes/ write.", flush=True)
-    else:
-        NOTES_DIR.mkdir(parents=True, exist_ok=True)
-        (NOTES_DIR / f"{target_str}.md").write_text(digest + "\n", encoding="utf-8")
-        (NOTES_DIR / f"{target_str}_raw.txt").write_text(raw_audit + "\n", encoding="utf-8")
-        seen.update(new_urls)
-        save_seen(seen)
+    NOTES_DIR.mkdir(parents=True, exist_ok=True)
+    (NOTES_DIR / f"{today}.md").write_text(digest + "\n", encoding="utf-8")
+    (NOTES_DIR / f"{today}_raw.txt").write_text(raw_audit + "\n", encoding="utf-8")
+    seen.update(new_urls)
+    save_seen(seen)
 
     print(
-        f"[INFO] Completed {target_str}: text + 2 PDFs ({telegram_pdf.name}, {slides_pdf.name}) "
+        f"[INFO] Completed {today}: text + 2 PDFs ({telegram_pdf.name}, {slides_pdf.name}) "
         f"from {len(sources)} source(s): {', '.join(s['name'] for s in sources)}",
         flush=True,
     )
