@@ -17,6 +17,8 @@ import weasyprint
 
 STATE_FILE = Path("seen_articles.json")
 NOTES_DIR = Path("notes")
+HISTORY_FILE = NOTES_DIR / "recent_qa_history.json"
+DEDUP_LOOKBACK_DAYS = 2
 LOGO_CANDIDATES = [
     Path("assets/logo.png"),
     Path("assets/logo.jpg"),
@@ -141,6 +143,77 @@ def save_seen(seen: set[str]) -> None:
         json.dumps(sorted(seen)[-300:], indent=2) + "\n",
         encoding="utf-8",
     )
+
+
+def _item_signature(item: dict) -> set[str]:
+    blob = f"{item.get('q', '')} {item.get('a', '')}".lower()
+    tokens = re.findall(r"[a-z0-9]{3,}|[\u0c00-\u0c7f]{3,}", blob)
+    stopwords = {
+        "ఏమిటి", "ఎవరు", "ఎక్కడ", "ఎప్పుడు", "కోసం",
+        "మరియు", "గురించి", "ప్రకారం", "the", "and", "for",
+    }
+    return {t for t in tokens if t not in stopwords}
+
+
+def load_recent_history(target_dt: datetime, lookback_days: int = DEDUP_LOOKBACK_DAYS) -> list[dict]:
+    if not HISTORY_FILE.exists():
+        return []
+    cutoff = (target_dt - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
+    try:
+        data = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    return [row for row in data if row.get("date", "") >= cutoff]
+
+
+def save_recent_history(target_str: str, items: list[dict], existing: list[dict]) -> None:
+    HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    kept = [r for r in existing if r.get("date") != target_str]
+    for it in items:
+        kept.append({
+            "date": target_str,
+            "q": it.get("q", ""),
+            "a": it.get("a", ""),
+            "sig": sorted(_item_signature(it)),
+        })
+    HISTORY_FILE.write_text(
+        json.dumps(kept[-1500:], ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def filter_cross_day_duplicates(digest: str, target_dt: datetime) -> tuple[str, list[dict]]:
+    body_text = renumber_qa_digest(digest.split("\n\nSources:\n", maxsplit=1)[0])
+    items = parse_qa_items(body_text)
+    target_str = target_dt.strftime("%Y-%m-%d")
+    history = load_recent_history(target_dt, lookback_days=DEDUP_LOOKBACK_DAYS)
+    prev_sigs = [set(r.get("sig", [])) for r in history if r.get("date") != target_str]
+
+    kept_items: list[dict] = []
+    for it in items:
+        cur_sig = _item_signature(it)
+        if not cur_sig:
+            kept_items.append(it)
+            continue
+        is_dup = False
+        for prev in prev_sigs:
+            if not prev:
+                continue
+            overlap = len(cur_sig & prev) / max(1, min(len(cur_sig), len(prev)))
+            if overlap >= 0.75:
+                print(f"[DEDUP SKIP] Cross-day overlap ({overlap:.2f}): {it['q'][:70]}", flush=True)
+                is_dup = True
+                break
+        if not is_dup:
+            kept_items.append(it)
+
+    rebuilt = []
+    for idx, it in enumerate(kept_items, 1):
+        tag_line = f"\n{it['tag']}" if it.get("tag") else ""
+        rebuilt.append(f"Q{idx}. {it['q']}\nA. {it['a']}{tag_line}")
+
+    new_digest = f"Study Mate Telugu — Daily Current Affairs Q&A ({target_str})\n\n" + "\n\n".join(rebuilt)
+    return new_digest, kept_items
 
 
 def find_affairscloud_url(target_dt: datetime) -> str | None:
@@ -853,6 +926,7 @@ def main() -> None:
     cards_per_slide = int(os.environ.get("CARDS_PER_SLIDE", "5").strip() or "5")
 
     seen = load_seen()
+    prior_history = load_recent_history(now_ist, lookback_days=DEDUP_LOOKBACK_DAYS)
 
     candidates = [
         ("AffairsCloud", find_affairscloud_url(now_ist)),
@@ -886,6 +960,13 @@ def main() -> None:
 
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     digest, raw_audit = build_digest(client, sources, today)
+    digest, kept_items = filter_cross_day_duplicates(digest, now_ist)
+
+    if not kept_items:
+        print("[INFO] All extracted Q&A items were cross-day duplicates. Skipping send.", flush=True)
+        seen.update(new_urls)
+        save_seen(seen)
+        return
 
     warnings = audit_digest_against_sources(digest, raw_audit)
     for w in warnings:
@@ -927,13 +1008,14 @@ def main() -> None:
     NOTES_DIR.mkdir(parents=True, exist_ok=True)
     (NOTES_DIR / f"{today}.md").write_text(digest + "\n", encoding="utf-8")
     (NOTES_DIR / f"{today}_raw.txt").write_text(raw_audit + "\n", encoding="utf-8")
+    save_recent_history(today, kept_items, prior_history)
     seen.update(new_urls)
     save_seen(seen)
 
     print(
-        f"[INFO] Completed {today}: text + 2 PDFs ({telegram_pdf.name}, {slides_pdf.name}), "
-        f"{len(warnings)} audit warning(s), from {len(sources)} source(s): "
-        f"{', '.join(s['name'] for s in sources)}",
+        f"[INFO] Completed {today}: {len(kept_items)} unique Q&As, 2 PDFs "
+        f"({telegram_pdf.name}, {slides_pdf.name}), {len(warnings)} audit warning(s), "
+        f"from {len(sources)} source(s): {', '.join(s['name'] for s in sources)}",
         flush=True,
     )
 
