@@ -1,84 +1,53 @@
-### NEXT IAS
-- Title: India and Maldives Relations
+### Insights IAS (part 1/2)
+- Title: Caretaker Secretary-General of the UN Appointed
 - Category: International
-- Facts: India stated its commitment to long-standing relations and boosting friendly ties with the Maldives.
+- Facts: Catherine Pollard was appointed as caretaker Secretary-General of the United Nations until February 28, 2027.
 
-- Title: Bangladesh PM New Year Wish
-- Category: International
-- Facts: The Bangladesh Prime Minister expressed hope for a reset in bilateral ties in a New Year wish to Narendra Modi.
-
-- Title: UCC Implementation Experts Panel
-- Category: Polity
-- Facts: A retired Supreme Court judge was appointed to head the experts' panel for UCC implementation.
-
-- Title: Sangita Kalanidhi Award
-- Category: Awards
-- Facts: The Sangita Kalanidhi award was conferred on Jayanthi Kumaresh.
-
-- Title: Portal to Track States' Compliance
-- Category: Governance
-- Facts: A portal to track States' compliance with government directions was launched.
-
-- Title: India and Pakistan Nuclear Installations
-- Category: International
-- Facts: India and Pakistan exchanged details of their nuclear installations.
-
-- Title: Motor Insurance Discounts Proposal
+- Title: India’s Current Account Deficit in FY 2026–27
 - Category: Economy
-- Facts: The Centre proposed motor insurance discounts for a clean driving record.
+- Facts: India’s Current Account Deficit increased from 0.6% of GDP in FY 2025–26 to 1.4% of GDP in the first half of FY 2026–27.
 
-- Title: ISRO XPoSat Mission Proposals
-- Category: Science & Tech
-- Facts: ISRO invited proposals to study data from the XPoSat mission.
-
-- Title: Telecom Sector Regulations
+- Title: Foreign Direct Investment Inflows in H1 FY 2026–27
 - Category: Economy
-- Facts: The government notified fresh regulations for the telecom sector.
+- Facts: Net FDI inflows increased to $9.5 billion during H1 FY 2026–27, compared to $8.1 billion during the corresponding period of the previous financial year.
 
-- Title: CERT-In Staffing and AI Cyberattacks
-- Category: Defence
-- Facts: CERT-In may hire more staff as AI-led cyberattacks surge.
-
-- Title: House Panel on Women's Online Safety
-- Category: Governance
-- Facts: A house panel asked the government to consider a new law for women's online safety.
-
-- Title: EU Carbon Levy and Indian Firms
-- Category: Environment
-- Facts: Reports noted that the EU carbon levy may benefit Indian firms.
-
-- Title: TV and Radio Broadcasting Regulatory Framework
-- Category: Governance
-- Facts: The government notified a simplified regulatory framework to enhance 'ease of doing business' in the TV and radio-broadcasting sector.
-
-- Title: Cheetah Population at Kuno National Park
-- Category: Environment
-- Facts: Five cubs were born at Madhya Pradesh's Kuno National Park, raising the country's cheetah population to 68.
-
-- Title: Iron and Steel Sector Carbon Credit System
-- Category: Environment
-- Facts: The iron and steel sector was included in the carbon credit system with 255 units receiving binding emission targets.
-
-- Title: Russian Oil Imports
+- Title: Foreign Portfolio Outflows in H1 FY 2026–27
 - Category: Economy
-- Facts: Wider discounts lifted India's Russian oil imports as Gulf supplies declined.
+- Facts: Net FPI outflows increased to $9.3 billion during H1 FY 2026–27.
 
-- Title: RBI Swap Scheme Forex Inflows
+- Title: RBI Foreign Exchange Swap Facility Cumulative Inflows
 - Category: Banking
-- Facts: The RBI swap scheme attracted $166.88 billion in forex inflows.
+- Facts: The Reserve Bank of India’s special foreign exchange swap facility attracted cumulative forex inflows of $166.88 billion as of December 31, 2026.
 
-- Title: Bank Insurance Coverage for Cyberattacks
+- Title: India’s Forex Reserves Level
 - Category: Economy
-- Facts: Amid rising cyberattacks, banks looked to step up insurance coverage.
+- Facts: India's forex reserves stood at $702.43 billion on December 25, 2026, compared to a record high of $785.71 billion on September 4, 2026.
 
-- Title: SAJAG Dashboard Launch
-- Category: Governance
-- Facts: The SAJAG Dashboard was launched to strengthen monitoring and analysis of consumer grievances through the National Consumer Helpline.
-
-- Title: Modhera Sun Temple Centenary
+- Title: Millennium Commemoration of Modhera Sun Temple
 - Category: National
-- Facts: 'Swabhiman Suryotsav' celebrated 1,000 years of the Modhera Sun Temple, bringing together faith, heritage, and cultural pride.
+- Facts: The millennium of the Modhera Sun Temple in Gujarat was commemorated through the Swabhiman Suryotsav on January 1, 2027, along with the release of a ₹100 commemorative coin and a ₹5 postage stamp.
 
-- Title: Greenhouse Gas Emission Targets for Iron and Steel Sector
+- Title: Modhera Sun Temple UNESCO Status
+- Category: National
+- Facts: The Modhera Sun Temple was included in the UNESCO World Heritage Tentative List on December 13, 2022.
+
+- Title: 21st Rozgar Mela and PM-VBRY Incentive Disbursement
+- Category: National
+- Facts: Prime Minister Narendra Modi was scheduled to distribute over 71,000 appointment letters at the 21st Rozgar Mela on January 2, 2027, alongside distributing approximately ₹3,900 crore under the Pradhan Mantri Viksit Bharat Rozgar Yojana.
+
+- Title: India-Pakistan Nuclear Installations List Exchange
+- Category: International
+- Facts: India and Pakistan exchanged lists of their nuclear installations and facilities on January 1, 2027, marking the 36th consecutive exchange under the 1988 agreement.
+
+- Title: e-Samanvay Portal Launched
+- Category: Polity
+- Facts: Union Home Minister Amit Shah launched the e-Samanvay Portal on January 1, 2027, to monitor compliance with directions issued to State governments.
+
+- Title: ISRO Issues Announcement of Opportunity for XPoSat
+- Category: Science & Tech
+- Facts: The Indian Space Research Organisation (ISRO) issued an Announcement of Opportunity for the third cycle of observations under the XPoSat mission on January 1, 2027.
+
+### Insights IAS (part 2/2)
+- Title: Cheetah Births at Kuno National Park
 - Category: Environment
-- Facts: The government notified Greenhouse Gas Emission Intensity Targets for the iron and steel sector to align industrial growth with the net-zero pathway.
+- Facts: Five cubs were born to a female cheetah named Veera at Madhya Pradesh’s Kuno National Park on December 31, 2026, bringing India's total cheetah population to 68.
