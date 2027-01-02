@@ -339,16 +339,19 @@ def audit_digest_against_sources(digest: str, raw_audit: str) -> list[str]:
     audit_norm = re.sub(r"\s+", " ", raw_audit).lower()
     warnings: list[str] = []
 
-    for m in re.finditer(r"(?:justice|జస్టిస్)\s+[a-z]\.[a-z]?\.?", digest, re.I):
+    body = digest.split("\n\n", 1)[1] if "\n\n" in digest else digest
+
+    for m in re.finditer(r"(?:justice|జస్టిస్)\s+[a-z]\.[a-z]?\.?", body, re.I):
         warnings.append(f"Abbreviated judge reference: {m.group(0)}")
 
-    for block in digest.split("\n\n"):
+    for block in body.split("\n\n"):
         q_match = re.search(r"^(Q\d+\..*)", block, re.M)
         q_label = q_match.group(1)[:60] if q_match else "Item"
         for name in set(re.findall(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3}\b", block)):
             if name.lower() not in audit_norm:
                 warnings.append(f"{q_label} -> ungrounded entity '{name}'")
     return warnings
+
 
 
 def build_digest(client: genai.Client, sources: list[dict], date_str: str) -> tuple[str, str]:
@@ -461,19 +464,33 @@ def send_telegram_document(token: str, chat_id: str, pdf_path: Path, caption: st
         + f"\r\n--{boundary}--\r\n".encode("utf-8")
     )
     body = b"".join(parts)
-    req = urllib.request.Request(
-        f"https://api.telegram.org/bot{token}/sendDocument",
-        data=body,
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=45) as resp:
-            resp.read()
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="replace")
-        print(f"[ERROR] Telegram sendDocument HTTP {e.code}: {err_body}", flush=True)
-        raise
+
+    last_err = None
+    for attempt in range(1, 4):
+        req = urllib.request.Request(
+            f"https://api.telegram.org/bot{token}/sendDocument",
+            data=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                resp.read()
+            return
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="replace")
+            print(f"[ERROR] Telegram sendDocument HTTP {e.code}: {err_body}", flush=True)
+            raise
+        except Exception as e:
+            last_err = e
+            if attempt < 3:
+                sleep_s = 5 * attempt
+                print(
+                    f"[WARN] Telegram upload attempt {attempt} failed ({e}). Retrying in {sleep_s}s...",
+                    flush=True,
+                )
+                time.sleep(sleep_s)
+    raise RuntimeError(f"Telegram sendDocument failed after retries: {last_err}")
 
 
 def clean_display_text(text: str) -> str:
