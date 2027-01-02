@@ -57,6 +57,10 @@ SOURCE_EXTRACT_PROMPT = """Extract ALL exam-relevant current news items from thi
 Do NOT cap at 10 or any fixed count. Do NOT invent outside facts, dates, percentages, or names.
 Exclude static GK, quizzes, course/pass ads, and fluff.
 
+CRITICAL NAME RULE:
+- Always preserve the FULL name of every person (especially judges, Chief Justices, committee chairpersons, appointees, winners, and leaders).
+- NEVER replace a judge's or person's name with abbreviations or court initials (for example, never write "Justice S.C." or "Delimitation Commission" as a person's name). If the exact full name is missing from the source text, explicitly state "Name not specified in source" rather than guessing.
+
 For each distinct item, output one block:
 - Title: <short headline>
 - Category: <National | Economy | Banking | Defence | Science & Tech | Appointments | Awards | Sports | International | Polity | Environment>
@@ -67,18 +71,19 @@ MERGE_FORMAT_PROMPT = """You are writing direct copy-paste Telugu Q&A current af
 Strictly ground EVERY word in the extracted items below. Never invent or extrapolate dates, numbers, amounts, percentages, or entities. If a figure or date is uncertain or absent, omit it.
 
 1. Deduplicate overlapping stories and include ALL distinct, exam-relevant items (do NOT cap at 10).
-2. Use natural hybrid exam Telugu: keep standard English acronyms, abbreviations, acts, schemes, institutions, and proper nouns in English/Latin script (for example: SEZ, EPF, MSME, NTH, RBI, MoU, LoI, GDP, CPI, WPI, FDI, AI, ISRO, DRDO) instead of transliterating acronyms into Telugu letters.
-3. Keep every Question short and clear in Telugu (natural exam-style phrasing).
-4. Keep every Answer minimal (1 crisp Telugu sentence with exact verified figures/dates/names from the source).
-5. Format EVERY item using this exact structure:
+2. Use natural hybrid exam Telugu: keep standard English acronyms for institutions/terms (SEZ, EPF, MSME, NTH, RBI, NIA, MoU, LoI, GDP, CPI, WPI, FDI, AI, ISRO, DRDO) in English/Latin script instead of transliterating acronyms into Telugu letters.
+3. NEVER abbreviate or replace people's names—always write the full name of judges, chairpersons, appointees, and awardees (and never turn a commission/court abbreviation into a person's name). If a person's full name is not present in the extracted text, omit the name claim instead of fabricating initials.
+4. Keep every Question short and clear in Telugu (natural exam-style phrasing).
+5. Keep every Answer minimal (1 crisp Telugu sentence with exact verified figures/dates/names from the source).
+6. Format EVERY item using this exact structure:
 
 Q1. <తెలుగులో చిన్న ప్రశ్న?>
 A. <ఖచ్చితమైన గణాంకాలు/తేదీలతో 1 చిన్న వాక్యం.>
 #<CategorySingleWord>
 
-6. Leave one blank line between items.
-7. Do NOT add extra labels on items.
-8. Do NOT include a Sources section or source names anywhere.
+7. Leave one blank line between items.
+8. Do NOT add extra labels on items.
+9. Do NOT include a Sources section or source names anywhere.
 """
 
 
@@ -105,7 +110,8 @@ def html_to_text(raw_html: str) -> str:
     cleaned = re.sub(r"<[^>]+>", "\n", cleaned)
     cleaned = html.unescape(cleaned)
     lines = [re.sub(r"\s+", " ", line).strip() for line in cleaned.splitlines()]
-    lines = [line for line in lines if len(line) > 25]
+    # Keep shorter lines (names, titles, headings) while filtering tiny nav noise
+    lines = [line for line in lines if len(line) > 10]
     return "\n".join(lines)
 
 
@@ -204,7 +210,10 @@ def call_gemini_with_retry(client: genai.Client, contents: list[str]) -> str:
                 response = client.models.generate_content(
                     model=model_name,
                     contents=contents,
-                    config=types.GenerateContentConfig(max_output_tokens=MAX_OUTPUT_TOKENS),
+                    config=types.GenerateContentConfig(
+                        max_output_tokens=MAX_OUTPUT_TOKENS,
+                        temperature=0.1,
+                    ),
                 )
                 text = (response.text or "").strip()
                 if text:
@@ -254,12 +263,26 @@ def renumber_qa_digest(text: str) -> str:
     return "\n".join(out_lines)
 
 
+def audit_digest_against_sources(digest: str, raw_audit: str) -> list[str]:
+    audit_norm = re.sub(r"\s+", " ", raw_audit).lower()
+    warnings: list[str] = []
+
+    for m in re.finditer(r"(?:justice|జస్టిస్)\s+[a-z]\.[a-z]?\.?", digest, re.I):
+        warnings.append(f"Abbreviated judge reference: {m.group(0)}")
+
+    for block in digest.split("\n\n"):
+        q_match = re.search(r"^(Q\d+\..*)", block, re.M)
+        q_label = q_match.group(1)[:60] if q_match else "Item"
+        for name in set(re.findall(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3}\b", block)):
+            if name.lower() not in audit_norm:
+                warnings.append(f"{q_label} -> ungrounded entity '{name}'")
+    return warnings
+
+
 def build_digest(client: genai.Client, sources: list[dict], date_str: str) -> tuple[str, str]:
     extracted_blocks = []
-    source_lines = []
 
     for s in sources:
-        source_lines.append(f"- {s['name']}: {s['url']}")
         chunks = slice_text_cleanly(s["text"], MAX_CHARS_PER_SOURCE)
         print(f"[INFO] {s['name']} split into {len(chunks)} chunk(s).", flush=True)
         for idx, chunk in enumerate(chunks, 1):
@@ -293,7 +316,6 @@ def build_digest(client: genai.Client, sources: list[dict], date_str: str) -> tu
         merged_outputs.append(cleaned_batch)
 
     formatted_posts = renumber_qa_digest("\n\n".join(merged_outputs))
-
     digest = f"Study Mate Telugu — Daily Current Affairs Q&A ({date_str})\n\n{formatted_posts}"
     return digest, raw_audit
 
@@ -866,6 +888,10 @@ def main() -> None:
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     digest, raw_audit = build_digest(client, sources, today)
 
+    warnings = audit_digest_against_sources(digest, raw_audit)
+    for w in warnings:
+        print(f"[AUDIT WARN] {w}", flush=True)
+
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
 
@@ -906,8 +932,9 @@ def main() -> None:
     save_seen(seen)
 
     print(
-        f"[INFO] Completed {today}: text + 2 PDFs ({telegram_pdf.name}, {slides_pdf.name}) "
-        f"from {len(sources)} source(s): {', '.join(s['name'] for s in sources)}",
+        f"[INFO] Completed {today}: text + 2 PDFs ({telegram_pdf.name}, {slides_pdf.name}), "
+        f"{len(warnings)} audit warning(s), from {len(sources)} source(s): "
+        f"{', '.join(s['name'] for s in sources)}",
         flush=True,
     )
 
