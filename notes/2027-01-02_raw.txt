@@ -1,129 +1,84 @@
-### AffairsCloud (part 1/2)
-- Title: Gov Constitutes Delimitation Commission Headed by Former SC Judge Satish Chandra Sharma
-  Category: National
-  Facts: In December 2026, the Ministry of Law and Justice constituted the Delimitation Commission under Section 3 of the Delimitation Act, 2026, appointing retired Supreme Court Judge Justice Satish Chandra Sharma as its Chairperson for a two-year term.
+### NEXT IAS
+- Title: India and Maldives Relations
+- Category: International
+- Facts: India stated its commitment to long-standing relations and boosting friendly ties with the Maldives.
 
-- Title: CEC Gyanesh Kumar Unveils Commemorative Stamp and Braille Edition of ‘Know Your Elections’
-  Category: National
-  Facts: In December 2026, Chief Election Commissioner Gyanesh Kumar unveiled a commemorative My Stamp and the Braille edition of the Election Commission of India’s publication titled ‘Know Your Elections’ during a special exhibition in Chandigarh.
+- Title: Bangladesh PM New Year Wish
+- Category: International
+- Facts: The Bangladesh Prime Minister expressed hope for a reset in bilateral ties in a New Year wish to Narendra Modi.
 
-- Title: BIS Introduces IS 20328:2026 to Strengthen Farm-to-Fork Traceability in Milk and Milk Products
-  Category: National
-  Facts: In December 2026, the Bureau of Indian Standards introduced Indian Standard IS 20328:2026 in New Delhi to strengthen farm-to-fork traceability in milk and milk products.
+- Title: UCC Implementation Experts Panel
+- Category: Polity
+- Facts: A retired Supreme Court judge was appointed to head the experts' panel for UCC implementation.
 
-- Title: Atal Pension Yojana Crosses 10 Crore Enrolments; Adds 1 Crore Subscribers at Record Pace in FY27 : MoF
-  Category: Govt Schemes
-  Facts: In December 2026, the Ministry of Finance revealed that Atal Pension Yojana crossed 10 crore gross enrolments as of 16 December 2026, adding 1 crore subscribers during the Financial Year 2026-27.
+- Title: Sangita Kalanidhi Award
+- Category: Awards
+- Facts: The Sangita Kalanidhi award was conferred on Jayanthi Kumaresh.
 
-- Title: Ayushman Vay Vandana Yojana: 1.41 Crore AVVCs Created; 25.61 Lakh Hospital Admissions Authorised Worth Rs 5,881.43 Crore
-  Category: Govt Schemes
-  Facts: On 29 December 2026, the Ministry of Health and Family Welfare announced that 1.41 crore Ayushman Vay Vandana Cards had been created and 25.61 lakh hospital admissions worth Rs. 5,881.43 crore were authorised under the Ayushman Vay Vandana Yojana as of 30 November 2026.
+- Title: Portal to Track States' Compliance
+- Category: Governance
+- Facts: A portal to track States' compliance with government directions was launched.
 
-- Title: SCI Signs MoU with Egypt’s Supreme Constitutional Court for Judicial Cooperation
-  Category: National
-  Facts: In December 2026, the Supreme Court of India signed a Memorandum of Understanding with Egypt's Supreme Constitutional Court in Cairo during the official visit of Chief Justice of India Justice Surya Kant.
+- Title: India and Pakistan Nuclear Installations
+- Category: International
+- Facts: India and Pakistan exchanged details of their nuclear installations.
 
-- Title: India Executes First Co-originated TReDS ABS Transaction to Boost MSME Financing
-  Category: Banking
-  Facts: In December 2026, the Receivables Exchange of India Limited platform executed India's first co-originated Asset-Backed Securities transaction of receivables on the Trade Receivables Discounting System in New Delhi.
+- Title: Motor Insurance Discounts Proposal
+- Category: Economy
+- Facts: The Centre proposed motor insurance discounts for a clean driving record.
 
-- Title: India and ADB Sign USD 139.546 Million Loan for Urban Development in Puducherry
-  Category: Economy
-  Facts: In December 2026, the Government of India and the Asian Development Bank signed a USD 139.546 million loan agreement for the Puducherry Integrated Urban Livability Improvement Project.
+- Title: ISRO XPoSat Mission Proposals
+- Category: Science & Tech
+- Facts: ISRO invited proposals to study data from the XPoSat mission.
 
-- Title: ACLED Conflict Index 2026: Myanmar Tops Global Rankings; India Ranked 21st
-  Category: International
-  Facts: In December 2026, the Armed Conflict Location & Event Data released its 2026 Conflict Index ranking India 21st among 156 countries and territories under the 'High' conflict category, with Myanmar topping the global rankings.
+- Title: Telecom Sector Regulations
+- Category: Economy
+- Facts: The government notified fresh regulations for the telecom sector.
 
-- Title: MoSPI Releases Trial Index of Services Production (ISP): Records 9.9% Growth in October 2026
-  Category: Economy
-  Facts: In December 2026, the Ministry of Statistics and Programme Implementation released the Index of Services Production for October 2026, registering a Year-on-Year growth of 9.9% with the overall ISP standing at 128.5.
+- Title: CERT-In Staffing and AI Cyberattacks
+- Category: Defence
+- Facts: CERT-In may hire more staff as AI-led cyberattacks surge.
 
-- Title: YES Bank Board Approves Investment of Up to Rs. 53,180 Crore by Japan’s SMBC
-  Category: Banking & Finance
-  Facts: In December 2026, the Board of Directors of YES Bank Limited approved an investment of up to Rs. 53,180 crore by Japan’s Sumitomo Mitsui Banking Corporation in fresh equity capital.
+- Title: House Panel on Women's Online Safety
+- Category: Governance
+- Facts: A house panel asked the government to consider a new law for women's online safety.
 
-- Title: BHIM App Completes 10 Years; Records 29 Crore Monthly Transactions, Ranks 6th Among UPI Apps
-  Category: Banking
-  Facts: On 30 December 2026, the Bharat Interface for Money application completed 10 years of its launch, recording 29 crore transactions in November 2026 and ranking 6th among UPI apps.
+- Title: EU Carbon Levy and Indian Firms
+- Category: Environment
+- Facts: Reports noted that the EU carbon levy may benefit Indian firms.
 
-- Title: USA’s Shield AI Conducts First Tethered Vertical Tests of X-BAT Autonomous Fighter Drone in Kansas
-  Category: Science & Tech
-  Facts: In December 2026, Shield AI completed the first tethered vertical tests of the X-BAT autonomous fighter drone at its X-Forge 2 facility in Kansas, USA, under a program backed by USD 400 million in funding commitments.
+- Title: TV and Radio Broadcasting Regulatory Framework
+- Category: Governance
+- Facts: The government notified a simplified regulatory framework to enhance 'ease of doing business' in the TV and radio-broadcasting sector.
 
-- Title: Nine New Earthworm Species Discovered in Eastern Himalayas
-  Category: Environment
-  Facts: In December 2026, a group of researchers led by Avnish Kumar discovered 9 new earthworm species belonging to the genus "Perionyx" in the Eastern Himalayas.
+- Title: Cheetah Population at Kuno National Park
+- Category: Environment
+- Facts: Five cubs were born at Madhya Pradesh's Kuno National Park, raising the country's cheetah population to 68.
 
-- Title: FIDE World Rapid and Blitz Championships 2026: India’s Pranav Venkatesh Wins Rapid Title; Norway’s Magnus Carlsen Clinches Blitz Title
-  Category: Sports
-  Facts: At the 2026 FIDE World Rapid and Blitz Championships held in Istanbul, Türkiye, Indian Grandmaster Pranav Venkatesh won the Open Rapid title and Norwegian Grandmaster Magnus Carlsen clinched the Open Blitz title.
+- Title: Iron and Steel Sector Carbon Credit System
+- Category: Environment
+- Facts: The iron and steel sector was included in the carbon credit system with 255 units receiving binding emission targets.
 
-- Title: Eminent Gujarati Writer and Padma Shri Awardee Gunvantbhai Shah Passed Away
-  Category: National
-  Facts: In December 2026, eminent Gujarati essayist, orator, and Padma Shri awardee Dr. Gunvant Shah passed away at the age of 89 in Vadodara, Gujarat.
+- Title: Russian Oil Imports
+- Category: Economy
+- Facts: Wider discounts lifted India's Russian oil imports as Gulf supplies declined.
 
-- Title: Odisha Cabinet Approves CWC Report and Agreement with Chhattisgarh on Mahanadi Water Dispute
-  Category: National
-  Facts: In December 2026, the Odisha Cabinet approved the Central Water Commission report headed by Chairperson Anupam Prasad and an agreement with Chhattisgarh to resolve the Mahanadi river water-sharing dispute.
+- Title: RBI Swap Scheme Forex Inflows
+- Category: Banking
+- Facts: The RBI swap scheme attracted $166.88 billion in forex inflows.
 
-### AffairsCloud (part 2/2)
-Title: BIS Introduces IS 20328:2026 for Milk Traceability
-Category: National
-Facts: The Bureau of Indian Standards introduced IS 20328:2026 to strengthen farm-to-fork traceability in milk and milk products.
+- Title: Bank Insurance Coverage for Cyberattacks
+- Category: Economy
+- Facts: Amid rising cyberattacks, banks looked to step up insurance coverage.
 
-Title: Atal Pension Yojana Crosses 10 Crore Enrolments
-Category: Economy
-Facts: The Atal Pension Yojana crossed 10 crore enrolments, adding 1 crore subscribers at a record pace in FY27 according to the Ministry of Finance.
+- Title: SAJAG Dashboard Launch
+- Category: Governance
+- Facts: The SAJAG Dashboard was launched to strengthen monitoring and analysis of consumer grievances through the National Consumer Helpline.
 
-Title: Ayushman Vay Vandana Yojana Update
-Category: National
-Facts: Under the Ayushman Vay Vandana Yojana, 1.41 crore AVVCs were created and 25.61 lakh hospital admissions were authorised worth Rs 5,881.43 crore.
+- Title: Modhera Sun Temple Centenary
+- Category: National
+- Facts: 'Swabhiman Suryotsav' celebrated 1,000 years of the Modhera Sun Temple, bringing together faith, heritage, and cultural pride.
 
-Title: SCI Signs MoU with Egypt’s Supreme Constitutional Court
-Category: National
-Facts: The Supreme Court of India signed an MoU with Egypt’s Supreme Constitutional Court for judicial cooperation.
-
-Title: India Executes First Co-originated TReDS ABS Transaction
-Category: Economy
-Facts: India executed its first co-originated TReDS ABS transaction to boost MSME financing.
-
-Title: India and ADB Sign USD 139.546 Million Loan for Puducherry
-Category: Economy
-Facts: India and the Asian Development Bank signed a USD 139.546 million loan for urban development in Puducherry.
-
-Title: ACLED Conflict Index 2026 Rankings
-Category: International
-Facts: In the ACLED Conflict Index 2026, Myanmar topped global rankings while India was ranked 21st.
-
-Title: MoSPI Releases Trial Index of Services Production
-Category: Economy
-Facts: The Ministry of Statistics and Programme Implementation released the Trial Index of Services Production, recording 9.9% growth in October 2026.
-
-Title: YES Bank Board Approves Investment by SMBC
-Category: Banking
-Facts: The YES Bank Board approved an investment of up to Rs. 53,180 crore by Japan’s Sumitomo Mitsui Banking Corporation.
-
-Title: BHIM App Completes 10 Years
-Category: Banking
-Facts: The BHIM App completed 10 years, recording 29 crore monthly transactions and ranking 6th among UPI apps.
-
-Title: Shield AI Conducts X-BAT Drone Tests
-Category: Defence
-Facts: USA’s Shield AI conducted the first tethered vertical tests of the X-BAT autonomous fighter drone in Kansas.
-
-Title: Nine New Earthworm Species Discovered
-Category: Environment
-Facts: Nine new earthworm species were discovered in the Eastern Himalayas.
-
-Title: FIDE World Rapid and Blitz Championships 2026 Winners
-Category: Sports
-Facts: At the FIDE World Rapid and Blitz Championships 2026, Pranav Venkatesh won the rapid title and Magnus Carlsen clinched the blitz title.
-
-Title: Passing Away of Gunvantbhai Shah
-Category: National
-Facts: Eminent Gujarati writer and Padma Shri awardee Gunvantbhai Shah passed away.
-
-Title: Odisha Cabinet Approves Mahanadi Water Dispute Agreement
-Category: National
-Facts: The Odisha Cabinet approved the CWC report and agreement with Chhattisgarh on the Mahanadi water dispute.
+- Title: Greenhouse Gas Emission Targets for Iron and Steel Sector
+- Category: Environment
+- Facts: The government notified Greenhouse Gas Emission Intensity Targets for the iron and steel sector to align industrial growth with the net-zero pathway.
