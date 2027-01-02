@@ -110,7 +110,6 @@ def html_to_text(raw_html: str) -> str:
     cleaned = re.sub(r"<[^>]+>", "\n", cleaned)
     cleaned = html.unescape(cleaned)
     lines = [re.sub(r"\s+", " ", line).strip() for line in cleaned.splitlines()]
-    # Keep shorter lines (names, titles, headings) while filtering tiny nav noise
     lines = [line for line in lines if len(line) > 10]
     return "\n".join(lines)
 
@@ -849,23 +848,33 @@ def main() -> None:
             raise RuntimeError(f"Missing required environment variable: {var}")
 
     force_run = env_flag("FORCE_RUN", default=False)
+    no_state_write = env_flag("DEBUG_NO_STATE_WRITE", default=False)
     now_ist = datetime.now(IST)
-    today = now_ist.strftime("%Y-%m-%d")
+    target_env = os.environ.get("TARGET_DATE", "").strip()
+    if target_env:
+        target_dt = datetime.strptime(target_env, "%Y-%m-%d").replace(tzinfo=IST)
+    else:
+        target_dt = now_ist
+    target_str = target_dt.strftime("%Y-%m-%d")
     cards_per_slide = int(os.environ.get("CARDS_PER_SLIDE", "5").strip() or "5")
 
+    print(
+        f"[DEBUG] target_date={target_str}, force_run={force_run}, no_state_write={no_state_write}",
+        flush=True,
+    )
     seen = load_seen()
 
     candidates = [
-        ("AffairsCloud", find_affairscloud_url(now_ist)),
-        ("NEXT IAS", find_nextias_url(now_ist)),
-        ("Insights IAS", find_insights_url(now_ist)),
+        ("AffairsCloud", find_affairscloud_url(target_dt)),
+        ("NEXT IAS", find_nextias_url(target_dt)),
+        ("Insights IAS", find_insights_url(target_dt)),
     ]
 
     sources = []
     new_urls = []
     for name, url in candidates:
         if not url:
-            print(f"[WARN] No daily URL found for {name} ({today}).", flush=True)
+            print(f"[WARN] No daily URL found for {name} ({target_str}).", flush=True)
             continue
         print(f"[INFO] {name}: {url}", flush=True)
         if url in seen and not force_run:
@@ -882,11 +891,11 @@ def main() -> None:
             print(f"[WARN] Failed fetching {name} ({url}): {e}", flush=True)
 
     if not sources:
-        print("[INFO] No new daily current affairs pages to send.", flush=True)
+        print("[INFO] No daily current affairs pages to send.", flush=True)
         return
 
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    digest, raw_audit = build_digest(client, sources, today)
+    digest, raw_audit = build_digest(client, sources, target_str)
 
     warnings = audit_digest_against_sources(digest, raw_audit)
     for w in warnings:
@@ -897,21 +906,21 @@ def main() -> None:
 
     send_telegram(token, chat_id, digest)
 
-    telegram_pdf = NOTES_DIR / f"{today}_Telugu_QA.pdf"
-    slides_pdf = NOTES_DIR / f"{today}_Telugu_QA_Slides.pdf"
+    telegram_pdf = NOTES_DIR / f"{target_str}_Telugu_QA.pdf"
+    slides_pdf = NOTES_DIR / f"{target_str}_Telugu_QA_Slides.pdf"
 
     try:
-        render_telugu_pdf(digest=digest, date_str=today, out_pdf=telegram_pdf)
+        render_telugu_pdf(digest=digest, date_str=target_str, out_pdf=telegram_pdf)
         send_telegram_document(
             token,
             chat_id,
             telegram_pdf,
-            caption=f"Study Mate Telugu — Daily Current Affairs Q&A PDF ({today})",
+            caption=f"Study Mate Telugu — Daily Current Affairs Q&A PDF ({target_str})",
         )
 
         render_slides_pdf(
             digest=digest,
-            date_str=today,
+            date_str=target_str,
             out_pdf=slides_pdf,
             cards_per_slide=cards_per_slide,
         )
@@ -919,20 +928,23 @@ def main() -> None:
             token,
             chat_id,
             slides_pdf,
-            caption=f"Study Mate Telugu — Instagram Slide PDF ({today}, {cards_per_slide} Qs/slide)",
+            caption=f"Study Mate Telugu — Instagram Slide PDF ({target_str}, {cards_per_slide} Qs/slide)",
         )
     except Exception:
         print("[ERROR] PDF render/send failed:\n" + traceback.format_exc(), flush=True)
         raise
 
-    NOTES_DIR.mkdir(parents=True, exist_ok=True)
-    (NOTES_DIR / f"{today}.md").write_text(digest + "\n", encoding="utf-8")
-    (NOTES_DIR / f"{today}_raw.txt").write_text(raw_audit + "\n", encoding="utf-8")
-    seen.update(new_urls)
-    save_seen(seen)
+    if no_state_write:
+        print("[DEBUG] DEBUG_NO_STATE_WRITE active: skipping notes/ and seen_articles.json writes.", flush=True)
+    else:
+        NOTES_DIR.mkdir(parents=True, exist_ok=True)
+        (NOTES_DIR / f"{target_str}.md").write_text(digest + "\n", encoding="utf-8")
+        (NOTES_DIR / f"{target_str}_raw.txt").write_text(raw_audit + "\n", encoding="utf-8")
+        seen.update(new_urls)
+        save_seen(seen)
 
     print(
-        f"[INFO] Completed {today}: text + 2 PDFs ({telegram_pdf.name}, {slides_pdf.name}), "
+        f"[INFO] Completed {target_str}: text + 2 PDFs ({telegram_pdf.name}, {slides_pdf.name}), "
         f"{len(warnings)} audit warning(s), from {len(sources)} source(s): "
         f"{', '.join(s['name'] for s in sources)}",
         flush=True,
